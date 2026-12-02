@@ -1,19 +1,11 @@
-
 'use strict';
 
 /*
  * MEU CONTROLE FINANCEIRO
- * Versão corrigida - Supabase + IndexedDB + AES-GCM
- *
- * Tabela: cofres_financeiros
- * Colunas: user_id (uuid), payload (jsonb), updated_at (timestamptz)
+ * Versão local independente - IndexedDB + AES-GCM
  *
  * Correções:
- * - Migração de cofres locais antigos.
- * - Proteção contra mistura de contas.
- * - Controle correto de revisões durante sincronização.
  * - Recuperação de dados locais.
- * - Sincronização otimista com controle de concorrência.
  * - Preservação do funcionamento offline.
  * - Registro da data efetiva de pagamento/recebimento.
  * - Saldo mensal pelo mês da efetiva quitação.
@@ -21,10 +13,6 @@
  * - Compatibilidade com lançamentos antigos.
  * - Preservação de settledAt em backup e sincronização.
  */
-
-const SUPABASE_URL = 'https://eornyjvzajqnwghqdhfq.supabase.co';
-const SUPABASE_ANON_KEY = 'sb_publishable_vzdL2qqoEk9850Ha1ygBU_w_cwShRyXY';
-const CLOUD_TABLE = 'cofres_financeiros';
 
 const DB = 'mcf-db';
 const STORE = 'vault';
@@ -41,8 +29,6 @@ const $ = id => document.getElementById(id);
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
-let supabase = null;
-let supabaseLoadPromise = null;
 let key = null;
 
 let records = [];
@@ -158,120 +144,11 @@ function sameSalt(a, b) {
     a.every((v, i) => v === b[i]);
 }
 
-function ensureSession(generation, userId) {
-  if (
-    generation !== sessionGeneration ||
-    !currentUser ||
-    currentUser.id !== userId ||
-    !cloudEnabled
-  ) {
-    throw new Error(
-      'A sessão mudou. Operação interrompida por segurança.'
-    );
-  }
-}
-
 function delay(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-/* SUPABASE */
-
-function initSupabase() {
-  if (supabase) return true;
-
-  if (
-    !window.supabase ||
-    typeof window.supabase.createClient !== 'function'
-  ) {
-    return false;
-  }
-
-  supabase = window.supabase.createClient(
-    SUPABASE_URL,
-    SUPABASE_ANON_KEY,
-    {
-      auth: {
-        persistSession: true,
-        autoRefreshToken: true,
-        detectSessionInUrl: true
-      }
-    }
-  );
-
-  return true;
-}
-
-async function ensureSupabase() {
-  if (initSupabase()) return supabase;
-
-  if (!supabaseLoadPromise) {
-    supabaseLoadPromise = (async () => {
-      const sources = [
-        'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2',
-        'https://unpkg.com/@supabase/supabase-js@2'
-      ];
-
-      let lastError = null;
-
-      for (const src of sources) {
-        try {
-          await new Promise((resolve, reject) => {
-            const script = document.createElement('script');
-
-            script.src = src;
-            script.async = true;
-
-            script.onload = () => {
-              try {
-                if (!initSupabase()) {
-                  script.remove();
-
-                  reject(new Error(
-                    'Biblioteca Supabase carregada sem createClient.'
-                  ));
-
-                  return;
-                }
-
-                resolve();
-              } catch (error) {
-                script.remove();
-                reject(error);
-              }
-            };
-
-            script.onerror = () => {
-              script.remove();
-
-              reject(new Error(
-                'Falha ao carregar a biblioteca Supabase.'
-              ));
-            };
-
-            document.head.appendChild(script);
-          });
-
-          return supabase;
-
-        } catch (error) {
-          lastError = error;
-        }
-      }
-
-      throw new Error(
-        'Não foi possível inicializar o Supabase. ' +
-        (lastError?.message || 'Verifique a internet.')
-      );
-
-    })().catch(error => {
-      supabaseLoadPromise = null;
-      throw error;
-    });
-  }
-
-  return supabaseLoadPromise;
-}
+/* APLICATIVO LOCAL: nenhuma dependência de servidor. */
 
 /* INDEXEDDB */
 
@@ -690,454 +567,16 @@ async function createLocalVault(pass, userId = null) {
   }
 }
 
-/* SUPABASE - LEITURA */
-
-async function cloudGet(userId = currentUser?.id) {
-  if (!userId || !supabase) return null;
-
-  const { data, error } = await supabase
-    .from(CLOUD_TABLE)
-    .select('payload,updated_at')
-    .eq('user_id', userId)
-    .maybeSingle();
-
-  if (error) throw error;
-
-  return data || null;
-}
-
-async function decodeCloudPayload(payload, encryptionKey) {
-  validateEncryptedPayload(payload);
-
-  const data = await decrypt(
-    {
-      iv: payload.iv,
-      data: payload.data
-    },
-    encryptionKey
-  );
-
-  const decoded = {
-    records: normalizeRecords(data.records || []),
-    deletedIds: normalizeDeletedIds(data.deletedIds || []),
-    goal: Number(data.goal ?? 15),
-    goalUpdatedAt: Number(data.goalUpdatedAt || 0),
-    plan: normalizePlan(data.plan)
-  };
-
-  if (!validGoal(decoded.goal)) {
-    throw new Error('Meta da nuvem inválida.');
-  }
-
-  return decoded;
-}
-
-/* RESTAURAÇÃO E MIGRAÇÃO */
-
-async function cloudRestore(pass, generation, userId) {
-  const cloudRow = await cloudGet(userId);
-
-  ensureSession(generation, userId);
-
-  if (!cloudRow) return false;
-
-  validateEncryptedPayload(cloudRow.payload);
-
-  const cloudKey = await derive(
-    pass,
-    new Uint8Array(cloudRow.payload.salt)
-  );
-
-  const cloudData = await decodeCloudPayload(
-    cloudRow.payload,
-    cloudKey
-  );
-
-  ensureSession(generation, userId);
-
-  const localMeta = await dbGet('meta');
-  const localBlob = await dbGet('data');
-
-  let localData = {
-    records: [],
-    deletedIds: [],
-    goal: 15,
-    goalUpdatedAt: 0,
-    plan: normalizePlan({})
-  };
-
-  if (localMeta || localBlob) {
-    if (
-      !localMeta ||
-      !localBlob ||
-      !Array.isArray(localMeta.salt)
-    ) {
-      throw new Error(
-        'O cofre local está incompleto. ' +
-        'Os dados foram preservados.'
-      );
-    }
-
-    /*
-     * Cofres antigos sem userId podem ser migrados.
-     * Cofres vinculados a outra conta continuam protegidos.
-     */
-
-    if (
-      localMeta.userId &&
-      localMeta.userId !== userId
-    ) {
-      throw new Error(
-        'O cofre local pertence a outra conta. ' +
-        'Não vou misturar os dados.'
-      );
-    }
-
-    try {
-      const localKey = await derive(
-        pass,
-        new Uint8Array(localMeta.salt)
-      );
-
-      localData = await decrypt(
-        localBlob,
-        localKey
-      );
-
-      localData.records = normalizeRecords(
-        localData.records || []
-      );
-
-      localData.deletedIds = normalizeDeletedIds(
-        localData.deletedIds || []
-      );
-
-      localData.plan = normalizePlan(
-        localData.plan
-      );
-
-      if (!validGoal(Number(localData.goal ?? 15))) {
-        throw new Error('Meta local inválida.');
-      }
-
-    } catch (error) {
-      throw new Error(
-        'Não foi possível desbloquear o cofre local. ' +
-        'Os dados foram preservados. ' +
-        'Confira a senha utilizada anteriormente.'
-      );
-    }
-  }
-
-  const tombstones = normalizeDeletedIds([
-    ...(localData.deletedIds || []),
-    ...cloudData.deletedIds
-  ]);
-
-  const mergedRecords = mergeRecords(
-    localData.records || [],
-    cloudData.records,
-    tombstones
-  );
-
-  const useLocalGoal =
-    Number(localData.goalUpdatedAt || 0) >
-    cloudData.goalUpdatedAt;
-
-  const useLocalPlan =
-    Number(localData.plan?.updatedAt || 0) >
-    cloudData.plan.updatedAt;
-
-  const newData = {
-    records: mergedRecords,
-    deletedIds: tombstones,
-
-    goal: useLocalGoal
-      ? Number(localData.goal ?? 15)
-      : cloudData.goal,
-
-    goalUpdatedAt: useLocalGoal
-      ? Number(localData.goalUpdatedAt || 0)
-      : cloudData.goalUpdatedAt,
-
-    plan: useLocalPlan
-      ? normalizePlan(localData.plan)
-      : cloudData.plan
-  };
-
-  ensureSession(generation, userId);
-
-  key = cloudKey;
-
-  applyVaultData(newData);
-
-  /*
-   * O cofre local passa a utilizar a chave e o salt
-   * da nuvem, mantendo os dados mesclados.
-   */
-
-  await persistLocalWithMeta(
-    {
-      salt: cloudRow.payload.salt,
-      userId
-    },
-    newData
-  );
-
-  ensureSession(generation, userId);
-
-  return true;
-}
-
-/* SINCRONIZAÇÃO SEGURA */
-
-async function cloudSave() {
-  if (!cloudEnabled || !currentUser || !key) {
-    throw new Error(
-      'Entre na conta para sincronizar.'
-    );
-  }
-
-  const generation = sessionGeneration;
-  const userId = currentUser.id;
-
-  for (
-    let attempt = 0;
-    attempt < SYNC_RETRIES;
-    attempt++
-  ) {
-    ensureSession(generation, userId);
-
-    const meta = await dbGet('meta');
-
-    if (
-      !meta ||
-      !Array.isArray(meta.salt) ||
-      meta.userId !== userId
-    ) {
-      throw new Error(
-        'Cofre local não pertence à conta conectada.'
-      );
-    }
-
-    const cloudRow = await cloudGet(userId);
-
-    ensureSession(generation, userId);
-
-    let cloudData = {
-      records: [],
-      deletedIds: [],
-      goal: 15,
-      goalUpdatedAt: 0,
-      plan: normalizePlan({})
-    };
-
-    if (cloudRow) {
-      validateEncryptedPayload(cloudRow.payload);
-
-      if (!sameSalt(meta.salt, cloudRow.payload.salt)) {
-        throw new Error(
-          'A chave local é diferente da chave da nuvem. ' +
-          'Restaure o cofre correto.'
-        );
-      }
-
-      cloudData = await decodeCloudPayload(
-        cloudRow.payload,
-        key
-      );
-    }
-
-    const tombstones = normalizeDeletedIds([
-      ...deletedIds,
-      ...cloudData.deletedIds
-    ]);
-
-    const merged = mergeRecords(
-      records,
-      cloudData.records,
-      tombstones
-    );
-
-    const mergedGoalIsCloudNewer =
-      cloudData.goalUpdatedAt > goalUpdatedAt;
-
-    const mergedPlan =
-      cloudData.plan.updatedAt > plan.updatedAt
-        ? cloudData.plan
-        : plan;
-
-    records = merged;
-    deletedIds = tombstones;
-
-    if (mergedGoalIsCloudNewer) {
-      goal = cloudData.goal;
-      goalUpdatedAt = cloudData.goalUpdatedAt;
-    }
-
-    plan = normalizePlan(mergedPlan);
-
-    /*
-     * Persistimos a mesclagem local antes do envio.
-     */
-
-    await persistLocal();
-
-    ensureSession(generation, userId);
-
-    /*
-     * Criamos um retrato independente dos dados e
-     * guardamos a revisão exata que será enviada.
-     */
-
-    const snapshot = makeVaultData();
-    const revisionToSync = localRevision;
-
-    const encrypted = await encrypt(snapshot);
-
-    const payload = {
-      version: 1,
-      salt: meta.salt,
-      ...encrypted
-    };
-
-    ensureSession(generation, userId);
-
-    const updatedAt = new Date().toISOString();
-
-    if (!cloudRow) {
-      const { error } = await supabase
-        .from(CLOUD_TABLE)
-        .insert({
-          user_id: userId,
-          payload,
-          updated_at: updatedAt
-        });
-
-      ensureSession(generation, userId);
-
-      if (!error) {
-        syncedRevision = Math.max(
-          syncedRevision,
-          revisionToSync
-        );
-
-        setStatus(
-          'Sincronizado com segurança em ' +
-          new Date().toLocaleString('pt-BR') + '.'
-        );
-
-        return;
-      }
-
-      if (error.code === '23505') {
-        await delay(150);
-        continue;
-      }
-
-      throw error;
-    }
-
-    const { data, error } = await supabase
-      .from(CLOUD_TABLE)
-      .update({
-        payload,
-        updated_at: updatedAt
-      })
-      .eq('user_id', userId)
-      .eq('updated_at', cloudRow.updated_at)
-      .select('user_id')
-      .maybeSingle();
-
-    ensureSession(generation, userId);
-
-    if (error) throw error;
-
-    if (data) {
-      syncedRevision = Math.max(
-        syncedRevision,
-        revisionToSync
-      );
-
-      setStatus(
-        'Sincronizado com segurança em ' +
-        new Date().toLocaleString('pt-BR') + '.'
-      );
-
-      return;
-    }
-
-    await delay(150 * (attempt + 1));
-  }
-
-  throw new Error(
-    'Outro aparelho está atualizando os dados. ' +
-    'Tente sincronizar novamente.'
-  );
-}
-
-/* FILA DE SINCRONIZAÇÃO */
-
+/* SINCRONIZAÇÃO DESATIVADA
+ * Esta versão funciona exclusivamente no aparelho.
+ * Os dados são persistidos localmente e protegidos por AES-GCM.
+ */
 async function syncNow() {
-  if (!currentUser || !cloudEnabled || !key) {
-    setStatus('Entre na conta para sincronizar.');
-    return;
-  }
-
-  if (syncInProgress) {
-    syncRequested = true;
-    return;
-  }
-
-  syncInProgress = true;
-
-  const generation = sessionGeneration;
-
-  try {
-    do {
-      syncRequested = false;
-
-      setStatus('Sincronizando...');
-
-      await cloudSave();
-
-      if (generation !== sessionGeneration) return;
-
-      if (localRevision > syncedRevision) {
-        syncRequested = true;
-      }
-
-    } while (syncRequested);
-
-  } catch (error) {
-    throw error;
-
-  } finally {
-    syncInProgress = false;
-
-    if (
-      cloudEnabled &&
-      currentUser &&
-      localRevision > syncedRevision
-    ) {
-      scheduleSync();
-    }
-  }
+  setStatus('Modo local: seus dados estão salvos neste aparelho.');
 }
 
 function scheduleSync() {
-  if (!cloudEnabled || !currentUser) return;
-
-  clearTimeout(syncTimer);
-
-  syncTimer = setTimeout(() => {
-    syncNow().catch(error => {
-      setStatus(
-        'Falha na sincronização: ' +
-        (error.message || 'erro desconhecido.')
-      );
-    });
-  }, 1200);
+  // Intencionalmente vazio: não há conexão com servidor nesta versão.
 }
 
 /* ABERTURA DO APLICATIVO */
@@ -1146,9 +585,7 @@ async function openApp() {
   $('lock').classList.add('hidden');
   $('app').classList.remove('hidden');
 
-  $('cloudLabel').textContent = cloudEnabled
-    ? 'Conta conectada · sincronização ativada'
-    : 'Modo local/offline';
+  $('cloudLabel').textContent = 'Modo local · dados neste aparelho';
 
   $('date').value = today();
   $('expenseMonth').value = month();
@@ -1156,177 +593,21 @@ async function openApp() {
   render();
 }
 
-/* CONTA E MIGRAÇÃO */
-
-async function initializeAccount(pass, user) {
-  currentUser = user;
-  cloudEnabled = true;
-  sessionGeneration++;
-
-  const generation = sessionGeneration;
-
-  try {
-    const exists = await cloudRestore(
-      pass,
-      generation,
-      user.id
-    );
-
-    ensureSession(generation, user.id);
-
-    if (!exists) {
-      const meta = await dbGet('meta');
-      const blob = await dbGet('data');
-
-      if (meta || blob) {
-        if (
-          !meta ||
-          !blob ||
-          !Array.isArray(meta.salt)
-        ) {
-          throw new Error(
-            'O cofre local está incompleto. ' +
-            'Os dados foram preservados.'
-          );
-        }
-
-        if (
-          meta.userId &&
-          meta.userId !== user.id
-        ) {
-          throw new Error(
-            'O cofre local pertence a outra conta. ' +
-            'Não vou substituir seus dados.'
-          );
-        }
-
-        await localUnlock(pass);
-
-        ensureSession(generation, user.id);
-
-        await persistLocalWithMeta(
-          {
-            ...meta,
-            userId: user.id
-          },
-          makeVaultData()
-        );
-
-      } else {
-        await createLocalVault(pass, user.id);
-      }
-
-      ensureSession(generation, user.id);
-
-      await cloudSave();
-
-    } else {
-      await cloudSave();
-    }
-
-    ensureSession(generation, user.id);
-
-    $('pass').value = '';
-
-    setStatus(
-      'Conta conectada e dados sincronizados.'
-    );
-
-    await openApp();
-
-    if (localRevision > syncedRevision) {
-      scheduleSync();
-    }
-
-  } catch (error) {
-    sessionGeneration++;
-    currentUser = null;
-    cloudEnabled = false;
-    key = null;
-
-    try {
-      await supabase.auth.signOut({
-        scope: 'local'
-      });
-    } catch (_) {}
-
-    throw error;
-  }
-}
-
-/* LOGIN */
+/* CRIAÇÃO E ACESSO LOCAL */
 
 async function login() {
-  const email = $('email').value.trim();
-  const pass = $('pass').value;
-
-  if (!email || !pass) {
-    throw new Error('Informe e-mail e senha.');
-  }
-
-  if (pass.length < 8) {
-    throw new Error(
-      'A senha precisa ter pelo menos 8 caracteres.'
-    );
-  }
-
-  await ensureSupabase();
-
-  const { data, error } = await supabase.auth
-    .signInWithPassword({
-      email,
-      password: pass
-    });
-
-  if (error) throw error;
-
-  await initializeAccount(pass, data.user);
-}
-
-async function signup() {
-  const email = $('email').value.trim();
-  const pass = $('pass').value;
-
-  if (!email || !pass) {
-    throw new Error('Informe e-mail e senha.');
-  }
-
-  if (pass.length < 8) {
-    throw new Error(
-      'Use uma senha com pelo menos 8 caracteres.'
-    );
-  }
-
-  await ensureSupabase();
-
-  const { data, error } = await supabase.auth
-    .signUp({
-      email,
-      password: pass
-    });
-
-  if (error) throw error;
-
-  if (!data.session || !data.user) {
-    showMessage(
-      'Cadastro iniciado. Confirme o e-mail recebido ' +
-      'e depois entre no aplicativo.'
-    );
-
-    return;
-  }
-
-  await initializeAccount(pass, data.user);
-}
-
-/* ACESSO OFFLINE */
-
-async function offlineLogin() {
   const pass = $('pass').value;
 
   if (!pass) {
+    throw new Error('Digite sua senha de proteção.');
+  }
+
+  const meta = await dbGet('meta');
+  const blob = await dbGet('data');
+
+  if (!meta || !blob) {
     throw new Error(
-      'Digite sua senha de proteção.'
+      'Ainda não existe um cofre neste aparelho. Use "Criar acesso local".'
     );
   }
 
@@ -1335,25 +616,44 @@ async function offlineLogin() {
   sessionGeneration++;
   currentUser = null;
   cloudEnabled = false;
-
   clearTimeout(syncTimer);
 
-  if (supabase) {
-    try {
-      await supabase.auth.signOut({
-        scope: 'local'
-      });
-    } catch (_) {}
+  $('pass').value = '';
+  setStatus('Acesso local liberado. Seus dados estão neste aparelho.');
+  await openApp();
+}
+
+async function signup() {
+  const pass = $('pass').value;
+
+  if (!pass || pass.length < 8) {
+    throw new Error('Crie uma senha com pelo menos 8 caracteres.');
   }
 
+  const meta = await dbGet('meta');
+  const blob = await dbGet('data');
+
+  if (meta || blob) {
+    throw new Error(
+      'Já existe um cofre neste aparelho. Use "Entrar" ou restaure um backup.'
+    );
+  }
+
+  await createLocalVault(pass);
+
+  sessionGeneration++;
+  currentUser = null;
+  cloudEnabled = false;
+
   $('pass').value = '';
-
-  setStatus(
-    'Acesso local. Seus dados permanecem neste aparelho. ' +
-    'Entre na conta com internet para sincronizar.'
-  );
-
+  setStatus('Acesso local criado. Guarde sua senha e faça backups regulares.');
   await openApp();
+}
+
+/* ACESSO LOCAL ALTERNATIVO */
+
+async function offlineLogin() {
+  return login();
 }
 
 /* INTERFACE E NAVEGAÇÃO */
@@ -2352,16 +1652,6 @@ $('importBtn').onclick = async () => {
       plan: normalizePlan(imported.plan)
     };
 
-    if (
-      cloudEnabled &&
-      currentUser &&
-      oldMeta.userId !== currentUser.id
-    ) {
-      throw new Error(
-        'O cofre local não pertence à conta conectada.'
-      );
-    }
-
     /*
      * A normalização dos registros preserva settledAt.
      * Após a importação, os dados são recriptografados
@@ -2375,13 +1665,7 @@ $('importBtn').onclick = async () => {
       makeVaultData()
     );
 
-    if (cloudEnabled && currentUser) {
-      await cloudSave();
-    } else {
-      setStatus(
-        'Backup restaurado neste aparelho.'
-      );
-    }
+    setStatus('Backup restaurado neste aparelho.');
 
     $('backupFile').value = '';
     $('backupPass').value = '';
@@ -2421,15 +1705,13 @@ $('importBtn').onclick = async () => {
   }
 };
 
-/* SINCRONIZAÇÃO MANUAL */
+/* INFORMAÇÃO DE SINCRONIZAÇÃO */
 
 $('syncBtn').onclick = () => {
-  syncNow().catch(error => {
-    setStatus(
-      'Falha na sincronização: ' +
-      (error.message || 'erro desconhecido.')
-    );
-  });
+  setStatus(
+    'Esta versão não utiliza sincronização em nuvem. ' +
+    'Exporte backups criptografados para proteger seus dados.'
+  );
 };
 
 /* SAIR E BLOQUEAR */
@@ -2439,14 +1721,6 @@ async function logout() {
 
   clearTimeout(syncTimer);
   syncRequested = false;
-
-  try {
-    if (supabase) {
-      await supabase.auth.signOut({
-        scope: 'local'
-      });
-    }
-  } catch (_) {}
 
   key = null;
   records = [];
@@ -2478,18 +1752,6 @@ async function logout() {
 
 $('logoutBtn').onclick = logout;
 $('homeLogoutBtn').onclick = logout;
-
-/* RECONEXÃO */
-
-window.addEventListener('online', () => {
-  if (cloudEnabled && currentUser) {
-    syncNow().catch(error => {
-      setStatus(
-        'Falha ao reconectar: ' + error.message
-      );
-    });
-  }
-});
 
 /* SERVICE WORKER */
 
@@ -2525,13 +1787,6 @@ if ('serviceWorker' in navigator) {
     $('expenseMonth').value = month();
 
     resetEntryForm();
-
-    if (!window.supabase) {
-      console.info(
-        'Supabase será carregado somente quando ' +
-        'o usuário solicitar acesso pela conta.'
-      );
-    }
 
   } catch (error) {
     console.error(
