@@ -3,7 +3,7 @@
 
 /*
  * MEU CONTROLE FINANCEIRO
- * Service Worker v12.1
+ * Service Worker v12.2
  *
  * Aplicativo local independente do Supabase.
  *
@@ -19,7 +19,7 @@
  * - Compatibilidade com GitHub Pages.
  */
 
-const CACHE_NAME = 'mcf-offline-v12-1';
+const CACHE_NAME = 'mcf-offline-v12-2';
 
 const APP_FILES = [
   './index.html',
@@ -89,7 +89,7 @@ self.addEventListener('activate', event => {
       await self.clients.claim();
 
       console.info(
-        '[MCF] Service Worker v12.1 ativado.'
+        '[MCF] Service Worker v12.2 ativado.'
       );
     })()
   );
@@ -228,9 +228,20 @@ self.addEventListener('fetch', event => {
             cacheKey,
             response
           );
+
+          return response;
         }
 
-        return response;
+        // Respostas HTTP de erro também usam o cache como alternativa.
+        console.warn(
+          '[MCF] Resposta HTTP não satisfatória. Utilizando cache:',
+          response ? response.status : 'sem resposta'
+        );
+
+        return offlineFallback(
+          request,
+          appUrl
+        );
 
       } catch (error) {
         console.warn(
@@ -249,5 +260,5 @@ self.addEventListener('fetch', event => {
 /* FINALIZAÇÃO */
 
 console.info(
-  '[MCF] Service Worker v12.1 carregado.'
+  '[MCF] Service Worker v12.2 carregado.'
 );
