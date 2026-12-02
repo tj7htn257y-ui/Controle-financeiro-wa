@@ -6,12 +6,14 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#10231d">
   <meta name="description" content="Meu Controle Financeiro: planejamento, contas, receitas e despesas.">
+
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Meu Financeiro">
+  <meta name="mobile-web-app-capable" content="yes">
 
   <link rel="manifest" href="./manifest.json">
-  <link rel="apple-touch-icon" href="./icon-192.png">
+  <link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png">
 
   <title>Meu Controle Financeiro</title>
 
@@ -126,6 +128,13 @@
     button:disabled {
       opacity: .55;
       cursor: not-allowed;
+    }
+
+    button:focus-visible,
+    input:focus-visible,
+    select:focus-visible {
+      outline: 2px solid var(--green);
+      outline-offset: 2px;
     }
 
     label {
@@ -402,8 +411,6 @@
       Criar acesso local
     </button>
 
-    <!-- Mantido para compatibilidade com o app.js.
-         A entrada utiliza o mesmo cofre local. -->
     <button
       id="offlineBtn"
       class="secondary hidden"
@@ -939,9 +946,9 @@
 
   </main>
 
-  <!-- APLICATIVO LOCAL: SEM BIBLIOTEIRA EXTERNA -->
+  <!-- APLICATIVO LOCAL: SEM BIBLIOTECA EXTERNA -->
 
-  <script src="./app.js?v=12.0"></script>
+  <script src="./app.js?v=12.1"></script>
 
 </body>
 </html>
