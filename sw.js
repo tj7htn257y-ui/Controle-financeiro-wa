@@ -5,190 +5,133 @@
  * MEU CONTROLE FINANCEIRO
  * Service Worker v12.0
  *
- * Aplicativo independente do Supabase.
+ * Aplicativo local independente do Supabase.
  *
- * Recursos:
- * - Funcionamento offline.
- * - Atualização automática do aplicativo.
- * - Cache versionado.
- * - Limpeza de caches antigos.
- * - Cache dos ícones.
- * - Compatibilidade com GitHub Pages.
- * - Suporte a arquivos com parâmetros de versão.
+ * Estratégia:
+ * - Rede primeiro para arquivos principais.
+ * - Cache como alternativa offline.
+ * - Recuperação da tela inicial sem internet.
+ * - Atualização automática do cache.
+ * - Exclusão dos caches antigos.
+ * - Não intercepta serviços externos.
+ * - Não intercepta operações que não sejam GET.
  */
 
 const CACHE_NAME = 'mcf-offline-v12-0';
 
 const APP_FILES = [
-  './',
   './index.html',
   './app.js',
-  './manifest.json',
-  './icon-192.png',
-  './icon-512.png'
+  './manifest.json'
 ];
 
-const APP_URLS = APP_FILES.map(
-  path => new URL(path, self.registration.scope).href
+// Converte os caminhos em URLs absolutas.
+const APP_URLS = APP_FILES.map(path =>
+  new URL(path, self.registration.scope).href
 );
 
+// URL oficial da página inicial.
 const INDEX_URL = new URL(
   './index.html',
   self.registration.scope
 ).href;
 
-/* INSTALAÇÃO */
-
+// Instalação e preparação do cache.
 self.addEventListener('install', event => {
-
   event.waitUntil(
-
     caches.open(CACHE_NAME)
-
       .then(cache => cache.addAll(APP_URLS))
-
       .then(() => self.skipWaiting())
-
   );
-
 });
 
-/* ATIVAÇÃO E LIMPEZA DOS CACHES ANTIGOS */
-
+// Ativação e limpeza das versões anteriores.
 self.addEventListener('activate', event => {
-
   event.waitUntil(
-
     caches.keys()
-
       .then(keys => Promise.all(
-
         keys
-
           .filter(name =>
             name.startsWith('mcf-offline-') &&
             name !== CACHE_NAME
           )
-
           .map(name => caches.delete(name))
-
       ))
-
       .then(() => self.clients.claim())
-
   );
-
 });
 
-/* IDENTIFICAÇÃO DOS ARQUIVOS DO APLICATIVO */
-
-function isAppFile(url) {
-
-  return APP_URLS.some(asset => {
-
-    return new URL(asset).pathname === url.pathname;
-
-  });
-
-}
-
-/* CONSULTA AO CACHE */
-
-async function getCached(request, fallbackUrl = null) {
-
-  const cache = await caches.open(CACHE_NAME);
-
-  const cached = await cache.match(request, {
-    ignoreSearch: true
-  });
-
-  if (cached) return cached;
-
-  if (fallbackUrl) {
-
-    const fallback = await cache.match(fallbackUrl);
-
-    if (fallback) return fallback;
-
-  }
-
-  return null;
-
-}
-
-/* REQUISIÇÕES */
-
+// Interceptação das requisições.
 self.addEventListener('fetch', event => {
-
   const request = event.request;
 
+  // Somente requisições GET.
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
 
-  /*
-   * Não interceptar serviços externos.
-   * O aplicativo não depende de serviços externos.
-   */
-
+  // Não interceptar serviços externos.
   if (url.origin !== self.location.origin) return;
 
-  /*
-   * ARQUIVOS PRINCIPAIS
-   *
-   * Rede primeiro.
-   * Cache como alternativa offline.
-   */
+  // Verificar se a requisição pertence ao aplicativo.
+  const isAppFile = APP_URLS.some(appUrl =>
+    new URL(appUrl).pathname === url.pathname
+  );
 
-  if (
-    request.mode === 'navigate' ||
-    isAppFile(url)
-  ) {
+  const isNavigation = request.mode === 'navigate';
 
+  // Arquivos principais e navegação:
+  // rede primeiro, cache como alternativa.
+  if (isNavigation || isAppFile) {
     event.respondWith(
-
       (async () => {
-
-        const cacheKey = request.mode === 'navigate'
-          ? INDEX_URL
-          : APP_URLS.find(asset =>
-              new URL(asset).pathname === url.pathname
-            );
-
         try {
-
           const response = await fetch(request, {
             cache: 'no-store'
           });
 
           if (response && response.ok) {
-
             const cache = await caches.open(CACHE_NAME);
 
-            await cache.put(
-              cacheKey,
-              response.clone()
-            );
+            const cacheKey = isNavigation
+              ? INDEX_URL
+              : APP_URLS.find(appUrl =>
+                  new URL(appUrl).pathname === url.pathname
+                );
 
+            if (cacheKey) {
+              await cache.put(
+                cacheKey,
+                response.clone()
+              );
+            }
           }
 
-          if (response) return response;
-
-          throw new Error('Resposta de rede inválida.');
+          return response;
 
         } catch (error) {
+          const cache = await caches.open(CACHE_NAME);
 
-          const cached = await getCached(
-            cacheKey,
-            request.mode === 'navigate'
-              ? INDEX_URL
-              : null
-          );
+          // Recuperar arquivo solicitado.
+          if (isAppFile) {
+            const appUrl = APP_URLS.find(appUrl =>
+              new URL(appUrl).pathname === url.pathname
+            );
 
-          if (cached) return cached;
+            const cachedFile = appUrl
+              ? await cache.match(appUrl)
+              : null;
+
+            if (cachedFile) return cachedFile;
+          }
+
+          // Recuperar a tela inicial.
+          const home = await cache.match(INDEX_URL);
+
+          if (home) return home;
 
           return new Response(
-            'Aplicativo indisponível offline. Abra o aplicativo conectado à internet pelo menos uma vez.',
+            'Aplicativo indisponível. Abra o aplicativo conectado à internet pelo menos uma vez.',
             {
               status: 503,
               headers: {
@@ -196,58 +139,14 @@ self.addEventListener('fetch', event => {
               }
             }
           );
-
         }
-
       })()
-
     );
 
     return;
-
   }
 
-  /*
-   * OUTROS ARQUIVOS DO MESMO DOMÍNIO
-   *
-   * Cache primeiro.
-   * Rede como alternativa.
-   * Armazena respostas válidas para uso posterior.
-   */
-
-  event.respondWith(
-
-    (async () => {
-
-      const cached = await caches.match(request);
-
-      if (cached) return cached;
-
-      try {
-
-        const response = await fetch(request);
-
-        if (response && response.ok) {
-
-          const cache = await caches.open(CACHE_NAME);
-
-          await cache.put(
-            request,
-            response.clone()
-          );
-
-        }
-
-        return response;
-
-      } catch (error) {
-
-        return Response.error();
-
-      }
-
-    })()
-
-  );
-
+  // Demais arquivos não são interceptados.
+  // Isso evita armazenar recursos que não fazem
+  // parte dos arquivos principais do aplicativo.
 });
