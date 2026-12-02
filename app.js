@@ -15,10 +15,15 @@
  * - Recuperação de dados locais.
  * - Sincronização otimista com controle de concorrência.
  * - Preservação do funcionamento offline.
+ * - Registro da data efetiva de pagamento/recebimento.
+ * - Saldo mensal pelo mês da efetiva quitação.
+ * - Planejamento financeiro pelo mês da efetiva quitação.
+ * - Compatibilidade com lançamentos antigos.
+ * - Preservação de settledAt em backup e sincronização.
  */
 
 const SUPABASE_URL = 'https://eornyjvzajqnwghqdhfq.supabase.co';
-const SUPABASE_ANON_KEY = 'sb_publishable_vzdL2qqoEk9850Ha1ygBUw_cwShRyXY';
+const SUPABASE_ANON_KEY = 'sb_publishable_vzdL2qqoEk9850Ha1ygBU_w_cwShRyXY';
 const CLOUD_TABLE = 'cofres_financeiros';
 
 const DB = 'mcf-db';
@@ -105,6 +110,32 @@ function validDate(value) {
   return date.getFullYear() === y &&
     date.getMonth() === m - 1 &&
     date.getDate() === d;
+}
+
+/*
+ * Retorna a data utilizada para os cálculos realizados.
+ *
+ * Pendentes:
+ * utilizam a data original do lançamento/vencimento.
+ *
+ * Pagos e recebidos:
+ * utilizam a data efetiva de quitação.
+ *
+ * Lançamentos antigos:
+ * utilizam a data original caso ainda não tenham settledAt.
+ */
+function effectiveDate(item) {
+  if (!item) return '';
+
+  if (item.status === 'pending') {
+    return item.date;
+  }
+
+  if (validDate(item.settledAt)) {
+    return item.settledAt;
+  }
+
+  return item.date;
 }
 
 function validGoal(value) {
@@ -444,6 +475,21 @@ function normalizeRecords(list) {
       throw new Error('Situação de lançamento inválida.');
     }
 
+    /*
+     * Compatibilidade:
+     * - Lançamentos pendentes não possuem data de quitação.
+     * - Lançamentos antigos já pagos/recebidos sem settledAt
+     *   recebem a data original como referência.
+     * - Datas efetivas inválidas não são preservadas.
+     */
+    const settledAt = status === 'pending'
+      ? null
+      : (
+        validDate(item.settledAt)
+          ? item.settledAt
+          : date
+      );
+
     return {
       id,
       desc,
@@ -452,6 +498,7 @@ function normalizeRecords(list) {
       category: String(item.category || 'Outros').slice(0, 100),
       date,
       status,
+      settledAt,
       updatedAt: Math.max(0, Number(item.updatedAt) || 0)
     };
   });
@@ -583,7 +630,8 @@ async function localUnlock(pass) {
   if (
     !meta ||
     !Array.isArray(meta.salt) ||
-    !blob
+    blob === undefined ||
+    blob === null
   ) {
     throw new Error(
       'Cofre local incompleto ou inexistente.'
@@ -731,7 +779,6 @@ async function cloudRestore(pass, generation, userId) {
     }
 
     /*
-     * CORREÇÃO:
      * Cofres antigos sem userId podem ser migrados.
      * Cofres vinculados a outra conta continuam protegidos.
      */
@@ -939,7 +986,6 @@ async function cloudSave() {
     ensureSession(generation, userId);
 
     /*
-     * CORREÇÃO DA CONCORRÊNCIA:
      * Criamos um retrato independente dos dados e
      * guardamos a revisão exata que será enviada.
      */
@@ -1008,11 +1054,6 @@ async function cloudSave() {
     if (error) throw error;
 
     if (data) {
-      /*
-       * Só marca como sincronizada a revisão
-       * que efetivamente foi enviada.
-       */
-
       syncedRevision = Math.max(
         syncedRevision,
         revisionToSync
@@ -1061,11 +1102,6 @@ async function syncNow() {
       await cloudSave();
 
       if (generation !== sessionGeneration) return;
-
-      /*
-       * Se houve alteração durante o envio,
-       * solicita outra sincronização.
-       */
 
       if (localRevision > syncedRevision) {
         syncRequested = true;
@@ -1154,13 +1190,6 @@ async function initializeAccount(pass, user) {
           );
         }
 
-        /*
-         * CORREÇÃO:
-         * Aceita cofres antigos sem userId.
-         * Não permite migrar automaticamente
-         * cofres pertencentes a outra conta.
-         */
-
         if (
           meta.userId &&
           meta.userId !== user.id
@@ -1174,11 +1203,6 @@ async function initializeAccount(pass, user) {
         await localUnlock(pass);
 
         ensureSession(generation, user.id);
-
-        /*
-         * Vincula o cofre antigo à nova conta
-         * sem trocar sua senha, salt ou chave.
-         */
 
         await persistLocalWithMeta(
           {
@@ -1197,12 +1221,6 @@ async function initializeAccount(pass, user) {
       await cloudSave();
 
     } else {
-      /*
-       * A restauração pode mesclar registros locais
-       * que ainda não existem na nuvem.
-       * Envia a mesclagem após restaurar.
-       */
-
       await cloudSave();
     }
 
@@ -1396,6 +1414,12 @@ function statusClass(item) {
     : 'completed';
 }
 
+function formatDate(date) {
+  if (!validDate(date)) return '';
+
+  return date.split('-').reverse().join('/');
+}
+
 function recordHtml(item, actions = true) {
   const sign = item.type === 'in' ? '+' : '−';
 
@@ -1411,13 +1435,24 @@ function recordHtml(item, actions = true) {
         : 'Voltar para pendente'
     );
 
+  const dateDescription = item.status === 'pending'
+    ? `Vencimento: ${formatDate(item.date)}`
+    : (
+      `Lançamento: ${formatDate(item.date)}` +
+      (
+        effectiveDate(item) !== item.date
+          ? ` · ${item.type === 'in' ? 'Recebido em' : 'Pago em'}: ${formatDate(effectiveDate(item))}`
+          : ''
+      )
+    );
+
   return `
     <article class="record">
       <div class="record-main">
         <div class="record-title">${esc(item.desc)}</div>
 
         <small>
-          ${item.date.split('-').reverse().join('/')}
+          ${dateDescription}
           · ${esc(item.category)}
         </small>
 
@@ -1464,8 +1499,12 @@ function recordHtml(item, actions = true) {
 function render() {
   const currentMonth = month();
 
+  /*
+   * Para lançamentos realizados, utiliza a data efetiva.
+   * Para pendentes, utiliza a data de vencimento.
+   */
   const monthly = records.filter(
-    item => item.date.slice(0, 7) === currentMonth
+    item => effectiveDate(item).slice(0, 7) === currentMonth
   );
 
   const income = monthly
@@ -1534,7 +1573,7 @@ function render() {
   $('goalPercent').value = goal;
 
   const sorted = [...monthly].sort(
-    (a, b) => b.date.localeCompare(a.date)
+    (a, b) => effectiveDate(b).localeCompare(effectiveDate(a))
   );
 
   $('transactions').innerHTML = sorted.length
@@ -1552,8 +1591,12 @@ function render() {
 function renderPlanning() {
   if (!$('planningList')) return;
 
+  /*
+   * A renda recebida e os gastos realizados pertencem
+   * ao mês da efetiva movimentação financeira.
+   */
   const monthRecords = records.filter(
-    item => item.date.slice(0, 7) === month()
+    item => effectiveDate(item).slice(0, 7) === month()
   );
 
   const received = monthRecords
@@ -1652,6 +1695,11 @@ function renderPlanning() {
 function renderExpenses() {
   if (!$('expenseList')) return;
 
+  /*
+   * A pesquisa continua utilizando a data original
+   * do lançamento, para localizar contas pelo mês
+   * de vencimento, mesmo que já tenham sido pagas.
+   */
   const selectedMonth =
     $('expenseMonth').value || month();
 
@@ -1791,6 +1839,7 @@ async function handleRecordAction(event) {
   if (button.dataset.action === 'toggle') {
     const oldStatus = item.status;
     const oldUpdatedAt = item.updatedAt;
+    const oldSettledAt = item.settledAt;
 
     item.status = item.status === 'pending'
       ? (
@@ -1799,6 +1848,14 @@ async function handleRecordAction(event) {
           : 'paid'
       )
       : 'pending';
+
+    /*
+     * Ao pagar/receber, registra a data atual.
+     * Ao voltar para pendente, remove a quitação.
+     */
+    item.settledAt = item.status === 'pending'
+      ? null
+      : today();
 
     item.updatedAt = Date.now();
 
@@ -1810,6 +1867,7 @@ async function handleRecordAction(event) {
     } catch (error) {
       item.status = oldStatus;
       item.updatedAt = oldUpdatedAt;
+      item.settledAt = oldSettledAt;
 
       alert(
         'Não foi possível atualizar: ' + error.message
@@ -1905,6 +1963,36 @@ $('saveBtn').onclick = async () => {
     ? records.find(i => i.id === editingRecordId)
     : null;
 
+  /*
+   * Preservação da data efetiva:
+   *
+   * 1. Novo lançamento já pago/recebido:
+   *    registra hoje como data efetiva.
+   *
+   * 2. Lançamento pendente que passa a pago/recebido:
+   *    registra hoje como data efetiva.
+   *
+   * 3. Lançamento já pago/recebido que continua assim:
+   *    preserva sua data efetiva anterior.
+   *
+   * 4. Lançamento que volta a pendente:
+   *    limpa a data efetiva.
+   */
+  let settledAt = null;
+
+  if (status !== 'pending') {
+    if (
+      existing &&
+      existing.status !== 'pending'
+    ) {
+      settledAt = validDate(existing.settledAt)
+        ? existing.settledAt
+        : existing.date;
+    } else {
+      settledAt = today();
+    }
+  }
+
   const entry = {
     id: existing ? existing.id : randomId(),
     desc,
@@ -1913,6 +2001,7 @@ $('saveBtn').onclick = async () => {
     category: $('category').value || 'Outros',
     date,
     status,
+    settledAt,
     updatedAt: Date.now()
   };
 
@@ -2129,6 +2218,10 @@ $('exportBtn').onclick = async () => {
 
     await decrypt(localBlob, backupKey);
 
+    /*
+     * makeVaultData inclui settledAt.
+     * Portanto a data de quitação também será exportada.
+     */
     const encrypted = await encrypt(
       makeVaultData(),
       backupKey
@@ -2270,10 +2363,9 @@ $('importBtn').onclick = async () => {
     }
 
     /*
-     * CORREÇÃO:
-     * O backup utiliza sua própria chave para validar
-     * os dados. Após a importação, os dados são
-     * recriptografados com a chave do cofre atual.
+     * A normalização dos registros preserva settledAt.
+     * Após a importação, os dados são recriptografados
+     * com a chave do cofre atual.
      */
 
     applyVaultData(importedData);
