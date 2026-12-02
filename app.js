@@ -2,37 +2,53 @@
 
 /*
  * MEU CONTROLE FINANCEIRO
- * Versão local independente - IndexedDB + AES-GCM
+ * Versão local independente 12.1
+ *
+ * Armazenamento: IndexedDB
+ * Criptografia: AES-GCM 256 bits
+ * Derivação de chave: PBKDF2 SHA-256
  *
  * Correções:
- * - Recuperação de dados locais.
- * - Preservação do funcionamento offline.
- * - Registro da data efetiva de pagamento/recebimento.
- * - Saldo mensal pelo mês da efetiva quitação.
- * - Planejamento financeiro pelo mês da efetiva quitação.
- * - Compatibilidade com lançamentos antigos.
- * - Preservação de settledAt em backup e sincronização.
+ * - Gravação serializada para evitar sobrescrita.
+ * - Integridade do cofre local.
+ * - Backup baseado nos dados persistidos.
+ * - Restauração atômica.
+ * - Compatibilidade com backups v1, v2 e v3.
+ * - Melhor suporte ao Safari/iPhone.
+ * - Preservação de settledAt.
+ * - Tratamento reforçado de erros.
+ * - Funcionamento independente do Supabase.
  */
 
 const DB = 'mcf-db';
 const STORE = 'vault';
+
 const PBKDF2_ITERATIONS = 250000;
 const BACKUP_MAX_SIZE = 10 * 1024 * 1024;
-const SYNC_RETRIES = 5;
 
 const CATEGORIES = [
-  'Moradia', 'Alimentação', 'Transporte', 'Saúde', 'Educação',
-  'Lazer', 'Contas', 'Salário', 'Investimentos', 'Outros'
+  'Moradia',
+  'Alimentação',
+  'Transporte',
+  'Saúde',
+  'Educação',
+  'Lazer',
+  'Contas',
+  'Salário',
+  'Investimentos',
+  'Outros'
 ];
 
 const $ = id => document.getElementById(id);
+
 const enc = new TextEncoder();
-const dec = new TextDecoder();
+const dec = new TextDecoder('utf-8', { fatal: true });
 
 let key = null;
 
 let records = [];
 let deletedIds = [];
+
 let currentUser = null;
 let cloudEnabled = false;
 
@@ -42,6 +58,13 @@ let syncRequested = false;
 
 let localRevision = 0;
 let syncedRevision = 0;
+
+/*
+ * Fila única de gravação.
+ * Evita que duas operações simultâneas
+ * sobrescrevam uma à outra.
+ */
+let writeQueue = Promise.resolve();
 
 let goal = 15;
 let goalUpdatedAt = 0;
@@ -79,16 +102,25 @@ function money(value) {
 }
 
 function setStatus(message) {
-  if ($('syncStatus')) $('syncStatus').textContent = message;
-  if ($('syncInfo')) $('syncInfo').textContent = message;
+  if ($('syncStatus')) {
+    $('syncStatus').textContent = message;
+  }
+
+  if ($('syncInfo')) {
+    $('syncInfo').textContent = message;
+  }
 }
 
 function showMessage(message) {
-  if ($('lockMsg')) $('lockMsg').textContent = message;
+  if ($('lockMsg')) {
+    $('lockMsg').textContent = message;
+  }
 }
 
 function validDate(value) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value))) return false;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value))) {
+    return false;
+  }
 
   const [y, m, d] = value.split('-').map(Number);
   const date = new Date(y, m - 1, d);
@@ -98,18 +130,6 @@ function validDate(value) {
     date.getDate() === d;
 }
 
-/*
- * Retorna a data utilizada para os cálculos realizados.
- *
- * Pendentes:
- * utilizam a data original do lançamento/vencimento.
- *
- * Pagos e recebidos:
- * utilizam a data efetiva de quitação.
- *
- * Lançamentos antigos:
- * utilizam a data original caso ainda não tenham settledAt.
- */
 function effectiveDate(item) {
   if (!item) return '';
 
@@ -131,39 +151,75 @@ function validGoal(value) {
 }
 
 function randomId() {
-  if (crypto.randomUUID) return crypto.randomUUID();
+  if (crypto.randomUUID) {
+    return crypto.randomUUID();
+  }
 
   return Date.now().toString(36) + '-' +
     crypto.getRandomValues(new Uint32Array(2)).join('-');
-}
-
-function sameSalt(a, b) {
-  return Array.isArray(a) &&
-    Array.isArray(b) &&
-    a.length === b.length &&
-    a.every((v, i) => v === b[i]);
 }
 
 function delay(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-/* APLICATIVO LOCAL: nenhuma dependência de servidor. */
+function validByteArray(value, expectedLength = null) {
+  return Array.isArray(value) &&
+    (expectedLength === null || value.length === expectedLength) &&
+    value.every(
+      n => Number.isInteger(n) && n >= 0 && n <= 255
+    );
+}
+
+function validTimestamp(value) {
+  return Number.isFinite(Number(value)) &&
+    Number(value) >= 0;
+}
 
 /* INDEXEDDB */
 
 function openDB() {
+  if (!('indexedDB' in window)) {
+    return Promise.reject(
+      new Error('Este navegador não oferece suporte ao armazenamento local.')
+    );
+  }
+
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DB, 1);
 
     request.onupgradeneeded = () => {
-      if (!request.result.objectStoreNames.contains(STORE)) {
-        request.result.createObjectStore(STORE);
+      const database = request.result;
+
+      if (!database.objectStoreNames.contains(STORE)) {
+        database.createObjectStore(STORE);
       }
     };
 
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const database = request.result;
+
+      database.onversionchange = () => {
+        database.close();
+      };
+
+      resolve(database);
+    };
+
+    request.onerror = () => {
+      reject(
+        request.error ||
+        new Error('Não foi possível abrir o armazenamento local.')
+      );
+    };
+
+    request.onblocked = () => {
+      reject(
+        new Error(
+          'O armazenamento está ocupado por outra aba. Feche as outras abas do aplicativo.'
+        )
+      );
+    };
   });
 }
 
@@ -172,12 +228,24 @@ async function dbGet(name) {
 
   try {
     return await new Promise((resolve, reject) => {
-      const request = db.transaction(STORE)
-        .objectStore(STORE)
-        .get(name);
+      const tx = db.transaction(STORE, 'readonly');
+      const request = tx.objectStore(STORE).get(name);
 
       request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
+
+      request.onerror = () => {
+        reject(
+          request.error ||
+          new Error('Falha na leitura dos dados locais.')
+        );
+      };
+
+      tx.onabort = () => {
+        reject(
+          tx.error ||
+          new Error('Leitura local cancelada.')
+        );
+      };
     });
   } finally {
     db.close();
@@ -190,16 +258,51 @@ async function dbSetMany(values) {
   try {
     await new Promise((resolve, reject) => {
       const tx = db.transaction(STORE, 'readwrite');
+      const store = tx.objectStore(STORE);
 
       for (const [name, value] of Object.entries(values)) {
-        tx.objectStore(STORE).put(value, name);
+        store.put(value, name);
       }
 
       tx.oncomplete = resolve;
-      tx.onerror = () => reject(tx.error);
+
+      tx.onerror = () => {
+        reject(
+          tx.error ||
+          new Error('Erro na gravação local.')
+        );
+      };
+
+      tx.onabort = () => {
+        reject(
+          tx.error ||
+          new Error('Gravação local cancelada.')
+        );
+      };
+    });
+  } finally {
+    db.close();
+  }
+}
+
+async function dbDeleteMany(names) {
+  const db = await openDB();
+
+  try {
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE, 'readwrite');
+      const store = tx.objectStore(STORE);
+
+      names.forEach(name => store.delete(name));
+
+      tx.oncomplete = resolve;
+
+      tx.onerror = () => reject(
+        tx.error || new Error('Falha ao excluir dados locais.')
+      );
 
       tx.onabort = () => reject(
-        tx.error || new Error('Gravação local cancelada.')
+        tx.error || new Error('Exclusão local cancelada.')
       );
     });
   } finally {
@@ -210,6 +313,20 @@ async function dbSetMany(values) {
 /* CRIPTOGRAFIA */
 
 async function derive(pass, salt) {
+  if (
+    typeof pass !== 'string' ||
+    !pass ||
+    !validByteArray(Array.from(salt || []), 16)
+  ) {
+    throw new Error('Senha ou chave de proteção inválida.');
+  }
+
+  if (!crypto.subtle) {
+    throw new Error(
+      'A criptografia não está disponível. Abra o aplicativo em HTTPS.'
+    );
+  }
+
   const material = await crypto.subtle.importKey(
     'raw',
     enc.encode(pass),
@@ -221,7 +338,7 @@ async function derive(pass, salt) {
   return crypto.subtle.deriveKey(
     {
       name: 'PBKDF2',
-      salt,
+      salt: new Uint8Array(salt),
       iterations: PBKDF2_ITERATIONS,
       hash: 'SHA-256'
     },
@@ -240,7 +357,9 @@ async function encrypt(data, encryptionKey = key) {
     throw new Error('Aplicativo bloqueado.');
   }
 
-  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const iv = crypto.getRandomValues(
+    new Uint8Array(12)
+  );
 
   const encrypted = await crypto.subtle.encrypt(
     {
@@ -261,8 +380,10 @@ async function decrypt(blob, encryptionKey = key) {
   if (
     !encryptionKey ||
     !blob ||
-    !Array.isArray(blob.iv) ||
-    !Array.isArray(blob.data)
+    typeof blob !== 'object' ||
+    !validByteArray(blob.iv, 12) ||
+    !validByteArray(blob.data) ||
+    blob.data.length < 16
   ) {
     throw new Error('Dados criptografados inválidos.');
   }
@@ -279,20 +400,35 @@ async function decrypt(blob, encryptionKey = key) {
   return JSON.parse(dec.decode(plain));
 }
 
+function validateMeta(meta) {
+  if (
+    !meta ||
+    typeof meta !== 'object' ||
+    !validByteArray(meta.salt, 16)
+  ) {
+    throw new Error(
+      'Metadados do cofre inválidos ou corrompidos.'
+    );
+  }
+
+  return true;
+}
+
 function validateEncryptedPayload(payload) {
   if (
     !payload ||
-    payload.version !== 1 ||
-    !Array.isArray(payload.salt) ||
-    payload.salt.length !== 16 ||
-    !Array.isArray(payload.iv) ||
-    payload.iv.length !== 12 ||
-    !Array.isArray(payload.data)
+    ![1, 2, 3].includes(payload.version) ||
+    !validByteArray(payload.salt, 16) ||
+    !validByteArray(payload.iv, 12) ||
+    !validByteArray(payload.data) ||
+    payload.data.length < 16
   ) {
     throw new Error(
-      'Formato do cofre criptografado inválido.'
+      'Formato do backup criptografado inválido.'
     );
   }
+
+  return true;
 }
 
 /* NORMALIZAÇÃO */
@@ -352,13 +488,6 @@ function normalizeRecords(list) {
       throw new Error('Situação de lançamento inválida.');
     }
 
-    /*
-     * Compatibilidade:
-     * - Lançamentos pendentes não possuem data de quitação.
-     * - Lançamentos antigos já pagos/recebidos sem settledAt
-     *   recebem a data original como referência.
-     * - Datas efetivas inválidas não são preservadas.
-     */
     const settledAt = status === 'pending'
       ? null
       : (
@@ -367,16 +496,24 @@ function normalizeRecords(list) {
           : date
       );
 
+    const updatedAt = Number(item.updatedAt || 0);
+
+    if (!validTimestamp(updatedAt)) {
+      throw new Error('Data de atualização inválida.');
+    }
+
     return {
       id,
       desc,
       value,
       type,
-      category: String(item.category || 'Outros').slice(0, 100),
+      category: String(
+        item.category || 'Outros'
+      ).slice(0, 100),
       date,
       status,
       settledAt,
-      updatedAt: Math.max(0, Number(item.updatedAt) || 0)
+      updatedAt
     };
   });
 }
@@ -399,14 +536,21 @@ function normalizePlan(value) {
         : 0;
   }
 
-  const income = Number(source.income);
+  const income = Number(source.income || 0);
+  const updatedAt = Number(source.updatedAt || 0);
 
   return {
-    income: Number.isFinite(income) && income > 0
-      ? income
-      : 0,
+    income:
+      Number.isFinite(income) && income >= 0
+        ? income
+        : 0,
+
     percentages,
-    updatedAt: Math.max(0, Number(source.updatedAt) || 0)
+
+    updatedAt:
+      validTimestamp(updatedAt)
+        ? updatedAt
+        : 0
   };
 }
 
@@ -420,6 +564,46 @@ function normalizeDeletedIds(list) {
       )
     )
   ].slice(-100000);
+}
+
+function validateVaultData(data) {
+  if (
+    !data ||
+    typeof data !== 'object' ||
+    Array.isArray(data)
+  ) {
+    throw new Error('Conteúdo do cofre inválido.');
+  }
+
+  const normalizedRecords = normalizeRecords(
+    data.records || []
+  );
+
+  const normalizedDeleted = normalizeDeletedIds(
+    data.deletedIds || []
+  );
+
+  const normalizedGoal = Number(data.goal ?? 15);
+
+  if (!validGoal(normalizedGoal)) {
+    throw new Error('Meta de economia inválida.');
+  }
+
+  const normalizedGoalUpdatedAt = Number(
+    data.goalUpdatedAt || 0
+  );
+
+  if (!validTimestamp(normalizedGoalUpdatedAt)) {
+    throw new Error('Data da meta inválida.');
+  }
+
+  return {
+    records: normalizedRecords,
+    deletedIds: normalizedDeleted,
+    goal: normalizedGoal,
+    goalUpdatedAt: normalizedGoalUpdatedAt,
+    plan: normalizePlan(data.plan)
+  };
 }
 
 function mergeRecords(localList, cloudList, tombstones = []) {
@@ -446,13 +630,27 @@ function mergeRecords(localList, cloudList, tombstones = []) {
 /* COFRE */
 
 function makeVaultData() {
-  return {
-    records: normalizeRecords(records),
-    deletedIds: normalizeDeletedIds(deletedIds),
+  return validateVaultData({
+    records,
+    deletedIds,
     goal,
     goalUpdatedAt,
-    plan: normalizePlan(plan)
-  };
+    plan
+  });
+}
+
+function applyVaultData(data) {
+  const validated = validateVaultData(data);
+
+  /*
+   * Só modifica o estado depois de validar
+   * integralmente o conteúdo.
+   */
+  records = validated.records;
+  deletedIds = validated.deletedIds;
+  goal = validated.goal;
+  goalUpdatedAt = validated.goalUpdatedAt;
+  plan = validated.plan;
 }
 
 async function persistLocal() {
@@ -462,54 +660,75 @@ async function persistLocal() {
     );
   }
 
-  const encrypted = await encrypt(makeVaultData());
+  /*
+   * Captura uma fotografia dos dados no momento
+   * da solicitação de gravação.
+   */
+  const snapshot = makeVaultData();
+  const encryptionKey = key;
 
-  await dbSetMany({
-    data: encrypted
-  });
+  const operation = writeQueue
+    .catch(() => {})
+    .then(async () => {
+      const encrypted = await encrypt(
+        snapshot,
+        encryptionKey
+      );
 
-  localRevision++;
+      await dbSetMany({
+        data: encrypted
+      });
+
+      localRevision++;
+    });
+
+  writeQueue = operation;
+
+  return operation;
 }
 
 async function persistLocalWithMeta(meta, data) {
-  const encrypted = await encrypt(data);
+  validateMeta(meta);
 
-  await dbSetMany({
-    meta,
-    data: encrypted
-  });
+  const snapshot = validateVaultData(data);
+  const encryptionKey = key;
 
-  localRevision++;
-}
-
-function applyVaultData(data) {
-  records = normalizeRecords(data.records || []);
-  deletedIds = normalizeDeletedIds(data.deletedIds || []);
-
-  goal = Number(data.goal ?? 15);
-
-  if (!validGoal(goal)) {
-    throw new Error('Meta armazenada inválida.');
+  if (!encryptionKey) {
+    throw new Error('Cofre bloqueado.');
   }
 
-  goalUpdatedAt = Math.max(
-    0,
-    Number(data.goalUpdatedAt) || 0
-  );
+  const operation = writeQueue
+    .catch(() => {})
+    .then(async () => {
+      const encrypted = await encrypt(
+        snapshot,
+        encryptionKey
+      );
 
-  plan = normalizePlan(data.plan);
+      /*
+       * Metadados e conteúdo são gravados
+       * na mesma transação.
+       */
+      await dbSetMany({
+        meta,
+        data: encrypted
+      });
+
+      localRevision++;
+    });
+
+  writeQueue = operation;
+
+  return operation;
 }
 
 async function localUnlock(pass) {
   const meta = await dbGet('meta');
   const blob = await dbGet('data');
 
-  if (
-    !meta ||
-    !Array.isArray(meta.salt) ||
-    blob === undefined ||
-    blob === null
-  ) {
+  validateMeta(meta);
+
+  if (!blob) {
     throw new Error(
       'Cofre local incompleto ou inexistente.'
     );
@@ -517,14 +736,24 @@ async function localUnlock(pass) {
 
   const localKey = await derive(
     pass,
-    new Uint8Array(meta.salt)
+    meta.salt
   );
 
-  const data = await decrypt(blob, localKey);
+  const data = await decrypt(
+    blob,
+    localKey
+  );
 
-  applyVaultData(data);
+  const validated = validateVaultData(data);
+
+  /*
+   * O estado e a chave só são liberados
+   * depois de validar e descriptografar tudo.
+   */
+  applyVaultData(validated);
 
   key = localKey;
+
   localRevision = 0;
   syncedRevision = 0;
 
@@ -532,6 +761,12 @@ async function localUnlock(pass) {
 }
 
 async function createLocalVault(pass, userId = null) {
+  if (typeof pass !== 'string' || pass.length < 8) {
+    throw new Error(
+      'A senha precisa ter pelo menos 8 caracteres.'
+    );
+  }
+
   const salt = crypto.getRandomValues(
     new Uint8Array(16)
   );
@@ -543,91 +778,108 @@ async function createLocalVault(pass, userId = null) {
     userId
   };
 
-  const oldKey = key;
+  const initialData = validateVaultData({
+    records: [],
+    deletedIds: [],
+    goal: 15,
+    goalUpdatedAt: Date.now(),
+    plan: {}
+  });
+
+  const encrypted = await encrypt(
+    initialData,
+    newKey
+  );
+
+  /*
+   * Só altera o estado em memória
+   * depois da gravação bem-sucedida.
+   */
+  await dbSetMany({
+    meta: newMeta,
+    data: encrypted
+  });
 
   key = newKey;
-  records = [];
-  deletedIds = [];
-  goal = 15;
-  goalUpdatedAt = Date.now();
-  plan = normalizePlan({});
 
-  try {
-    await dbSetMany({
-      meta: newMeta,
-      data: await encrypt(makeVaultData(), newKey)
-    });
+  applyVaultData(initialData);
 
-    localRevision = 0;
-    syncedRevision = 0;
-
-  } catch (error) {
-    key = oldKey;
-    throw error;
-  }
+  localRevision = 0;
+  syncedRevision = 0;
 }
 
-/* SINCRONIZAÇÃO DESATIVADA
- * Esta versão funciona exclusivamente no aparelho.
- * Os dados são persistidos localmente e protegidos por AES-GCM.
- */
+/* MODO LOCAL */
+
 async function syncNow() {
-  setStatus('Modo local: seus dados estão salvos neste aparelho.');
+  setStatus(
+    'Modo local: seus dados estão salvos neste aparelho.'
+  );
 }
 
 function scheduleSync() {
-  // Intencionalmente vazio: não há conexão com servidor nesta versão.
+  // Sincronização em nuvem desativada intencionalmente.
 }
 
-/* ABERTURA DO APLICATIVO */
+/* ABERTURA */
 
 async function openApp() {
+  if (!$('lock') || !$('app')) {
+    throw new Error(
+      'Não foi possível localizar os elementos principais do aplicativo.'
+    );
+  }
+
   $('lock').classList.add('hidden');
   $('app').classList.remove('hidden');
 
-  $('cloudLabel').textContent = 'Modo local · dados neste aparelho';
+  if ($('cloudLabel')) {
+    $('cloudLabel').textContent =
+      'Modo local · dados neste aparelho';
+  }
 
-  $('date').value = today();
-  $('expenseMonth').value = month();
+  if ($('date')) $('date').value = today();
+
+  if ($('expenseMonth')) {
+    $('expenseMonth').value = month();
+  }
 
   render();
 }
 
-/* CRIAÇÃO E ACESSO LOCAL */
+/* LOGIN */
 
 async function login() {
-  const pass = $('pass').value;
+  const pass = $('pass')?.value || '';
 
   if (!pass) {
     throw new Error('Digite sua senha de proteção.');
   }
 
-  const meta = await dbGet('meta');
-  const blob = await dbGet('data');
-
-  if (!meta || !blob) {
-    throw new Error(
-      'Ainda não existe um cofre neste aparelho. Use "Criar acesso local".'
-    );
-  }
-
   await localUnlock(pass);
 
   sessionGeneration++;
+
   currentUser = null;
   cloudEnabled = false;
+
   clearTimeout(syncTimer);
 
   $('pass').value = '';
-  setStatus('Acesso local liberado. Seus dados estão neste aparelho.');
+
+  setStatus(
+    'Acesso local liberado. Seus dados estão neste aparelho.'
+  );
+
   await openApp();
 }
 
 async function signup() {
-  const pass = $('pass').value;
+  const pass = $('pass')?.value || '';
 
-  if (!pass || pass.length < 8) {
-    throw new Error('Crie uma senha com pelo menos 8 caracteres.');
+  if (pass.length < 8) {
+    throw new Error(
+      'Crie uma senha com pelo menos 8 caracteres.'
+    );
   }
 
   const meta = await dbGet('meta');
@@ -635,28 +887,31 @@ async function signup() {
 
   if (meta || blob) {
     throw new Error(
-      'Já existe um cofre neste aparelho. Use "Entrar" ou restaure um backup.'
+      'Já existe um cofre neste aparelho. Use Entrar ou restaure um backup.'
     );
   }
 
   await createLocalVault(pass);
 
   sessionGeneration++;
+
   currentUser = null;
   cloudEnabled = false;
 
   $('pass').value = '';
-  setStatus('Acesso local criado. Guarde sua senha e faça backups regulares.');
+
+  setStatus(
+    'Acesso local criado. Guarde sua senha e faça backups regulares.'
+  );
+
   await openApp();
 }
-
-/* ACESSO LOCAL ALTERNATIVO */
 
 async function offlineLogin() {
   return login();
 }
 
-/* INTERFACE E NAVEGAÇÃO */
+/* NAVEGAÇÃO */
 
 function showTab(tab) {
   [
@@ -666,10 +921,14 @@ function showTab(tab) {
     'add',
     'settings'
   ].forEach(name => {
-    $(name).classList.toggle(
-      'hidden',
-      name !== tab
-    );
+    const element = $(name);
+
+    if (element) {
+      element.classList.toggle(
+        'hidden',
+        name !== tab
+      );
+    }
   });
 
   document.querySelectorAll('[data-tab]')
@@ -685,6 +944,8 @@ function showTab(tab) {
 }
 
 window.showTab = showTab;
+
+/* SEGURANÇA HTML */
 
 function esc(value) {
   return String(value).replace(/[&<>"']/g, c => ({
@@ -749,7 +1010,10 @@ function recordHtml(item, actions = true) {
   return `
     <article class="record">
       <div class="record-main">
-        <div class="record-title">${esc(item.desc)}</div>
+
+        <div class="record-title">
+          ${esc(item.desc)}
+        </div>
 
         <small>
           ${dateDescription}
@@ -759,9 +1023,11 @@ function recordHtml(item, actions = true) {
         <span class="status ${statusClass(item)}">
           ${statusLabel(item)}
         </span>
+
       </div>
 
       <div class="record-side">
+
         <strong class="amount ${item.type}">
           ${sign} ${money(item.value)}
         </strong>
@@ -789,6 +1055,7 @@ function recordHtml(item, actions = true) {
 
           </div>
         ` : ''}
+
       </div>
     </article>
   `;
@@ -797,14 +1064,13 @@ function recordHtml(item, actions = true) {
 /* PAINEL PRINCIPAL */
 
 function render() {
+  if (!$('transactions')) return;
+
   const currentMonth = month();
 
-  /*
-   * Para lançamentos realizados, utiliza a data efetiva.
-   * Para pendentes, utiliza a data de vencimento.
-   */
   const monthly = records.filter(
-    item => effectiveDate(item).slice(0, 7) === currentMonth
+    item =>
+      effectiveDate(item).slice(0, 7) === currentMonth
   );
 
   const income = monthly
@@ -842,38 +1108,57 @@ function render() {
   const saved = income - expense;
   const target = income * goal / 100;
 
-  $('monthLabel').textContent =
-    new Date().toLocaleDateString(
-      'pt-BR',
-      {
-        month: 'long',
-        year: 'numeric'
-      }
-    );
+  if ($('monthLabel')) {
+    $('monthLabel').textContent =
+      new Date().toLocaleDateString(
+        'pt-BR',
+        {
+          month: 'long',
+          year: 'numeric'
+        }
+      );
+  }
 
-  $('balance').textContent = money(saved);
-  $('income').textContent = money(income);
-  $('expense').textContent = money(expense);
+  if ($('balance')) {
+    $('balance').textContent = money(saved);
+  }
 
-  $('pendingSummary').textContent =
-    `Pendente: ${money(pendingOut)} a pagar · ` +
-    `${money(pendingIn)} a receber`;
+  if ($('income')) {
+    $('income').textContent = money(income);
+  }
 
-  $('goalText').textContent =
-    `Meta de economia: ${goal}% da renda recebida ` +
-    `(${money(target)}). Saldo realizado: ${money(saved)}.`;
+  if ($('expense')) {
+    $('expense').textContent = money(expense);
+  }
 
-  $('goalProgress').value = target > 0
-    ? Math.max(
-      0,
-      Math.min(100, saved / target * 100)
-    )
-    : 0;
+  if ($('pendingSummary')) {
+    $('pendingSummary').textContent =
+      `Pendente: ${money(pendingOut)} a pagar · ` +
+      `${money(pendingIn)} a receber`;
+  }
 
-  $('goalPercent').value = goal;
+  if ($('goalText')) {
+    $('goalText').textContent =
+      `Meta de economia: ${goal}% da renda recebida ` +
+      `(${money(target)}). Saldo realizado: ${money(saved)}.`;
+  }
+
+  if ($('goalProgress')) {
+    $('goalProgress').value = target > 0
+      ? Math.max(
+        0,
+        Math.min(100, saved / target * 100)
+      )
+      : 0;
+  }
+
+  if ($('goalPercent')) {
+    $('goalPercent').value = goal;
+  }
 
   const sorted = [...monthly].sort(
-    (a, b) => effectiveDate(b).localeCompare(effectiveDate(a))
+    (a, b) =>
+      effectiveDate(b).localeCompare(effectiveDate(a))
   );
 
   $('transactions').innerHTML = sorted.length
@@ -891,12 +1176,9 @@ function render() {
 function renderPlanning() {
   if (!$('planningList')) return;
 
-  /*
-   * A renda recebida e os gastos realizados pertencem
-   * ao mês da efetiva movimentação financeira.
-   */
   const monthRecords = records.filter(
-    item => effectiveDate(item).slice(0, 7) === month()
+    item =>
+      effectiveDate(item).slice(0, 7) === month()
   );
 
   const received = monthRecords
@@ -917,15 +1199,19 @@ function renderPlanning() {
     0
   );
 
-  $('planIncome').value = plan.income || '';
+  if ($('planIncome')) {
+    $('planIncome').value = plan.income || '';
+  }
 
-  $('planPercentTotal').textContent =
-    `Total distribuído: ${totalPercent.toLocaleString('pt-BR')}%`;
+  if ($('planPercentTotal')) {
+    $('planPercentTotal').textContent =
+      `Total distribuído: ${totalPercent.toLocaleString('pt-BR')}%`;
 
-  $('planPercentTotal').classList.toggle(
-    'warning-text',
-    totalPercent > 100
-  );
+    $('planPercentTotal').classList.toggle(
+      'warning-text',
+      totalPercent > 100
+    );
+  }
 
   $('planningList').innerHTML =
     CATEGORIES.map(category => {
@@ -995,25 +1281,21 @@ function renderPlanning() {
 function renderExpenses() {
   if (!$('expenseList')) return;
 
-  /*
-   * A pesquisa continua utilizando a data original
-   * do lançamento, para localizar contas pelo mês
-   * de vencimento, mesmo que já tenham sido pagas.
-   */
   const selectedMonth =
-    $('expenseMonth').value || month();
+    $('expenseMonth')?.value || month();
 
   const list = records
     .filter(
-      item => item.date.slice(0, 7) === selectedMonth
+      item =>
+        item.date.slice(0, 7) === selectedMonth
     )
     .sort(
       (a, b) => b.date.localeCompare(a.date)
     );
 
-  const query = $('expenseSearch')
-    .value.trim()
-    .toLocaleLowerCase('pt-BR');
+  const query = (
+    $('expenseSearch')?.value || ''
+  ).trim().toLocaleLowerCase('pt-BR');
 
   const filtered = list.filter(item =>
     !query ||
@@ -1033,29 +1315,39 @@ function renderExpenses() {
     )
     .reduce((s, i) => s + i.value, 0);
 
-  $('expenseTotals').textContent =
-    `A pagar: ${money(toPay)} · ` +
-    `A receber: ${money(toReceive)}`;
+  if ($('expenseTotals')) {
+    $('expenseTotals').textContent =
+      `A pagar: ${money(toPay)} · ` +
+      `A receber: ${money(toReceive)}`;
+  }
 
   $('expenseList').innerHTML = filtered.length
     ? filtered.map(item => recordHtml(item, true)).join('')
     : '<p class="muted">Nenhuma conta encontrada neste mês.</p>';
 }
 
-/* FORMULÁRIO DE LANÇAMENTOS */
+/* FORMULÁRIO */
 
 function resetEntryForm() {
   editingRecordId = null;
 
-  $('entryTitle').textContent = 'Novo lançamento';
-  $('saveBtn').textContent = 'Salvar lançamento';
+  if ($('entryTitle')) {
+    $('entryTitle').textContent = 'Novo lançamento';
+  }
 
-  $('desc').value = '';
-  $('value').value = '';
-  $('date').value = today();
-  $('type').value = 'out';
-  $('category').value = 'Moradia';
-  $('recordStatus').value = 'pending';
+  if ($('saveBtn')) {
+    $('saveBtn').textContent = 'Salvar lançamento';
+  }
+
+  if ($('desc')) $('desc').value = '';
+  if ($('value')) $('value').value = '';
+  if ($('date')) $('date').value = today();
+  if ($('type')) $('type').value = 'out';
+  if ($('category')) $('category').value = 'Moradia';
+
+  if ($('recordStatus')) {
+    $('recordStatus').value = 'pending';
+  }
 }
 
 function editRecord(id) {
@@ -1080,7 +1372,7 @@ function editRecord(id) {
   showTab('add');
 }
 
-/* EDIÇÃO, EXCLUSÃO E SITUAÇÃO */
+/* AÇÕES DOS LANÇAMENTOS */
 
 async function handleRecordAction(event) {
   const button = event.target.closest(
@@ -1121,6 +1413,7 @@ async function handleRecordAction(event) {
 
     try {
       await persistLocal();
+
       scheduleSync();
       render();
 
@@ -1149,10 +1442,6 @@ async function handleRecordAction(event) {
       )
       : 'pending';
 
-    /*
-     * Ao pagar/receber, registra a data atual.
-     * Ao voltar para pendente, remove a quitação.
-     */
     item.settledAt = item.status === 'pending'
       ? null
       : today();
@@ -1161,6 +1450,7 @@ async function handleRecordAction(event) {
 
     try {
       await persistLocal();
+
       scheduleSync();
       render();
 
@@ -1176,7 +1466,7 @@ async function handleRecordAction(event) {
   }
 }
 
-/* BOTÕES DE ACESSO */
+/* ACESSO */
 
 $('loginBtn').onclick = async () => {
   try {
@@ -1263,21 +1553,6 @@ $('saveBtn').onclick = async () => {
     ? records.find(i => i.id === editingRecordId)
     : null;
 
-  /*
-   * Preservação da data efetiva:
-   *
-   * 1. Novo lançamento já pago/recebido:
-   *    registra hoje como data efetiva.
-   *
-   * 2. Lançamento pendente que passa a pago/recebido:
-   *    registra hoje como data efetiva.
-   *
-   * 3. Lançamento já pago/recebido que continua assim:
-   *    preserva sua data efetiva anterior.
-   *
-   * 4. Lançamento que volta a pendente:
-   *    limpa a data efetiva.
-   */
   let settledAt = null;
 
   if (status !== 'pending') {
@@ -1446,7 +1721,7 @@ $('goalSave').onclick = async () => {
   }
 };
 
-/* EVENTOS DA LISTA MENSAL */
+/* EVENTOS */
 
 $('expenseMonth').addEventListener(
   'change',
@@ -1473,23 +1748,57 @@ $('cancelEditBtn').onclick = () => {
   showTab('expenses');
 };
 
-/* BACKUP CRIPTOGRAFADO */
+/* EXPORTAÇÃO DE BACKUP */
 
-function download(data, name, type) {
-  const link = document.createElement('a');
-
-  const url = URL.createObjectURL(
-    new Blob([data], { type })
+async function downloadBackup(blob, name) {
+  const file = new File(
+    [blob],
+    name,
+    {
+      type: 'application/json'
+    }
   );
+
+  /*
+   * No iPhone, tenta abrir o menu nativo
+   * de compartilhamento para salvar em Arquivos.
+   */
+  if (
+    navigator.share &&
+    navigator.canShare &&
+    navigator.canShare({ files: [file] })
+  ) {
+    try {
+      await navigator.share({
+        files: [file],
+        title: 'Backup Meu Controle Financeiro'
+      });
+
+      return;
+    } catch (error) {
+      if (error.name === 'AbortError') {
+        return;
+      }
+    }
+  }
+
+  /*
+   * Alternativa para navegadores sem compartilhamento.
+   */
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
 
   link.href = url;
   link.download = name;
-  link.click();
+  link.style.display = 'none';
 
-  setTimeout(
-    () => URL.revokeObjectURL(url),
-    1500
-  );
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+
+  setTimeout(() => {
+    URL.revokeObjectURL(url);
+  }, 60000);
 }
 
 $('exportBtn').onclick = async () => {
@@ -1500,67 +1809,88 @@ $('exportBtn').onclick = async () => {
   if (!password) return;
 
   try {
+    if (!key) {
+      throw new Error('Desbloqueie o aplicativo primeiro.');
+    }
+
     const meta = await dbGet('meta');
     const localBlob = await dbGet('data');
 
-    if (
-      !meta ||
-      !localBlob ||
-      !Array.isArray(meta.salt)
-    ) {
+    validateMeta(meta);
+
+    if (!localBlob) {
       throw new Error('Cofre local incompleto.');
     }
 
+    /*
+     * Confere a senha usando a chave derivada
+     * dos metadados do cofre.
+     */
     const backupKey = await derive(
       password,
-      new Uint8Array(meta.salt)
+      meta.salt
     );
 
-    await decrypt(localBlob, backupKey);
+    /*
+     * O backup é montado a partir dos dados
+     * efetivamente persistidos no IndexedDB.
+     */
+    const persistedData = await decrypt(
+      localBlob,
+      backupKey
+    );
+
+    const validatedData = validateVaultData(
+      persistedData
+    );
 
     /*
-     * makeVaultData inclui settledAt.
-     * Portanto a data de quitação também será exportada.
+     * Formato 3: conteúdo validado,
+     * nova criptografia e IV exclusivo.
      */
     const encrypted = await encrypt(
-      makeVaultData(),
+      validatedData,
       backupKey
     );
 
     const backupText = JSON.stringify({
-      version: 2,
+      version: 3,
       salt: meta.salt,
-      ...encrypted
+      iv: encrypted.iv,
+      data: encrypted.data
     });
 
-    if (
-      new Blob([backupText]).size >
-      BACKUP_MAX_SIZE
-    ) {
+    const blob = new Blob(
+      [backupText],
+      { type: 'application/json' }
+    );
+
+    if (blob.size > BACKUP_MAX_SIZE) {
       throw new Error(
         'O backup ultrapassa o limite de 10 MiB.'
       );
     }
 
-    download(
-      backupText,
-      `backup-meu-financeiro-${today()}.json`,
-      'application/json'
+    await downloadBackup(
+      blob,
+      `backup-meu-financeiro-${today()}.json`
     );
+
+    setStatus('Backup preparado com sucesso.');
 
   } catch (error) {
     alert(
-      'Não foi possível exportar. Confira a senha. ' +
-      (error.message || '')
+      'Não foi possível exportar o backup: ' +
+      (error.message || 'verifique sua senha.')
     );
   }
 };
 
-/* RESTAURAÇÃO DO BACKUP */
+/* RESTAURAÇÃO DE BACKUP */
 
 $('importBtn').onclick = async () => {
-  const file = $('backupFile').files[0];
-  const password = $('backupPass').value;
+  const file = $('backupFile')?.files?.[0];
+  const password = $('backupPass')?.value || '';
 
   if (!file || !password) {
     return alert(
@@ -1568,44 +1898,58 @@ $('importBtn').onclick = async () => {
     );
   }
 
-  if (file.size > BACKUP_MAX_SIZE) {
-    return alert('O arquivo de backup é muito grande.');
+  if (file.size <= 0 || file.size > BACKUP_MAX_SIZE) {
+    return alert(
+      'O arquivo está vazio ou ultrapassa 10 MiB.'
+    );
+  }
+
+  if (!key) {
+    return alert(
+      'Desbloqueie o cofre atual antes de restaurar.'
+    );
   }
 
   if (!confirm(
-    'A restauração substituirá os lançamentos e o ' +
-    'planejamento atuais deste aparelho. Deseja continuar?'
-  )) return;
-
-  const oldState = {
-    records,
-    deletedIds,
-    key,
-    goal,
-    goalUpdatedAt,
-    plan
-  };
-
-  const oldMeta = await dbGet('meta');
-  const oldBlob = await dbGet('data');
+    'A restauração substituirá os lançamentos e o planejamento atuais deste aparelho. Deseja continuar?'
+  )) {
+    return;
+  }
 
   try {
-    const backup = JSON.parse(
-      await file.text()
-    );
+    /*
+     * Aguarda qualquer gravação anterior terminar.
+     */
+    await writeQueue;
 
-    if (
-      !backup ||
-      ![1, 2].includes(backup.version) ||
-      !Array.isArray(backup.salt) ||
-      backup.salt.length !== 16
-    ) {
-      throw new Error('Formato de backup inválido.');
+    const oldMeta = await dbGet('meta');
+    const oldBlob = await dbGet('data');
+
+    validateMeta(oldMeta);
+
+    if (!oldBlob) {
+      throw new Error('Cofre local incompleto.');
     }
 
+    /*
+     * Lê o arquivo e verifica o formato.
+     */
+    const text = await file.text();
+
+    if (text.length > BACKUP_MAX_SIZE) {
+      throw new Error('Arquivo de backup muito grande.');
+    }
+
+    const backup = JSON.parse(text);
+
+    validateEncryptedPayload(backup);
+
+    /*
+     * Descriptografa com a senha do backup.
+     */
     const backupKey = await derive(
       password,
-      new Uint8Array(backup.salt)
+      backup.salt
     );
 
     const imported = await decrypt(
@@ -1613,104 +1957,73 @@ $('importBtn').onclick = async () => {
       backupKey
     );
 
-    const importedRecords = normalizeRecords(
-      imported.records || []
-    );
-
-    const importedGoal = Number(
-      imported.goal ?? 15
-    );
-
-    if (!validGoal(importedGoal)) {
-      throw new Error('Meta inválida no backup.');
-    }
-
-    if (
-      !key ||
-      !oldMeta ||
-      !oldBlob ||
-      !Array.isArray(oldMeta.salt)
-    ) {
-      throw new Error(
-        'Desbloqueie o cofre antes de restaurar.'
-      );
-    }
-
-    const importedData = {
-      records: importedRecords,
-
-      deletedIds: normalizeDeletedIds(
-        imported.deletedIds || []
-      ),
-
-      goal: importedGoal,
-
-      goalUpdatedAt: Number(
-        imported.goalUpdatedAt || Date.now()
-      ),
-
-      plan: normalizePlan(imported.plan)
-    };
+    /*
+     * Valida todos os dados antes de qualquer alteração.
+     */
+    const importedData = validateVaultData(imported);
 
     /*
-     * A normalização dos registros preserva settledAt.
-     * Após a importação, os dados são recriptografados
-     * com a chave do cofre atual.
+     * Mantém a chave do cofre atual.
+     * Isso permite restaurar backups cuja senha
+     * seja diferente da senha atual do aplicativo.
+     *
+     * Os dados importados são recriptografados
+     * com a chave local atual.
      */
+    const currentKey = key;
 
-    applyVaultData(importedData);
-
-    await persistLocalWithMeta(
-      oldMeta,
-      makeVaultData()
+    const encryptedForCurrentVault = await encrypt(
+      importedData,
+      currentKey
     );
 
-    setStatus('Backup restaurado neste aparelho.');
+    /*
+     * Transação atômica:
+     * ou grava os dois elementos, ou não grava nenhum.
+     *
+     * Não há necessidade de apagar o cofre anterior
+     * antes de confirmar a gravação.
+     */
+    await dbSetMany({
+      meta: oldMeta,
+      data: encryptedForCurrentVault
+    });
+
+    /*
+     * Atualiza a memória somente após a gravação.
+     */
+    applyVaultData(importedData);
+
+    localRevision++;
 
     $('backupFile').value = '';
     $('backupPass').value = '';
 
-    render();
-
-    alert('Backup restaurado com sucesso.');
-
-  } catch (error) {
-    records = oldState.records;
-    deletedIds = oldState.deletedIds;
-    key = oldState.key;
-    goal = oldState.goal;
-    goalUpdatedAt = oldState.goalUpdatedAt;
-    plan = oldState.plan;
-
-    try {
-      if (oldMeta && oldBlob) {
-        await dbSetMany({
-          meta: oldMeta,
-          data: oldBlob
-        });
-      }
-    } catch (_) {
-      alert(
-        'Atenção: houve falha ao recuperar a cópia ' +
-        'local anterior. Não feche o aplicativo.'
-      );
-    }
+    setStatus('Backup restaurado neste aparelho.');
 
     render();
 
     alert(
-      'Não foi possível restaurar: ' +
+      'Backup restaurado com sucesso.'
+    );
+
+  } catch (error) {
+    /*
+     * Nenhuma alteração em memória ou no IndexedDB
+     * é feita antes da confirmação da transação.
+     */
+    alert(
+      'Não foi possível restaurar o backup: ' +
       (error.message || 'verifique o arquivo e a senha.')
     );
   }
 };
 
-/* INFORMAÇÃO DE SINCRONIZAÇÃO */
+/* SINCRONIZAÇÃO */
 
 $('syncBtn').onclick = () => {
   setStatus(
-    'Esta versão não utiliza sincronização em nuvem. ' +
-    'Exporte backups criptografados para proteger seus dados.'
+    'Esta versão funciona localmente e não utiliza sincronização em nuvem. Exporte backups criptografados regularmente.'
   );
 };
 
@@ -1720,9 +2033,23 @@ async function logout() {
   sessionGeneration++;
 
   clearTimeout(syncTimer);
+
   syncRequested = false;
 
+  /*
+   * Aguarda gravações já iniciadas.
+   */
+  try {
+    await writeQueue;
+  } catch (error) {
+    console.error(
+      'Erro em gravação anterior ao bloqueio:',
+      error
+    );
+  }
+
   key = null;
+
   records = [];
   deletedIds = [];
 
@@ -1741,8 +2068,7 @@ async function logout() {
   $('pass').value = '';
 
   setStatus(
-    'Aplicativo bloqueado. Seus dados locais ' +
-    'permanecem criptografados.'
+    'Aplicativo bloqueado. Seus dados locais permanecem criptografados.'
   );
 
   showMessage(
@@ -1763,12 +2089,20 @@ if ('serviceWorker' in navigator) {
         updateViaCache: 'none'
       }
     )
-    .then(registration =>
-      registration.update().catch(() => {})
-    )
-    .catch(error =>
-      console.error('Service Worker:', error)
-    );
+    .then(registration => {
+      registration.update().catch(error => {
+        console.warn(
+          'Não foi possível verificar atualização:',
+          error
+        );
+      });
+    })
+    .catch(error => {
+      console.error(
+        'Falha no Service Worker:',
+        error
+      );
+    });
   });
 }
 
@@ -1778,19 +2112,23 @@ if ('serviceWorker' in navigator) {
   try {
     if (!window.isSecureContext) {
       showMessage(
-        'O aplicativo precisa ser aberto em uma ' +
-        'conexão segura HTTPS.'
+        'O aplicativo precisa ser aberto em uma conexão segura HTTPS.'
       );
     }
 
-    $('date').value = today();
-    $('expenseMonth').value = month();
+    if ($('date')) {
+      $('date').value = today();
+    }
+
+    if ($('expenseMonth')) {
+      $('expenseMonth').value = month();
+    }
 
     resetEntryForm();
 
   } catch (error) {
     console.error(
-      'Falha na inicialização do aplicativo:',
+      'Falha na inicialização:',
       error
     );
 
@@ -1801,7 +2139,7 @@ if ('serviceWorker' in navigator) {
   }
 })();
 
-/* TRATAMENTO DE ERROS */
+/* TRATAMENTO GLOBAL DE ERROS */
 
 window.addEventListener('error', event => {
   console.error(
@@ -1814,8 +2152,7 @@ window.addEventListener('error', event => {
     !$('lock').classList.contains('hidden')
   ) {
     showMessage(
-      'O aplicativo encontrou um erro. ' +
-      'Atualize a página e tente novamente.'
+      'O aplicativo encontrou um erro. Atualize a página e tente novamente.'
     );
   }
 });
