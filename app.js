@@ -2,7 +2,7 @@
 
 /*
  * MEU CONTROLE FINANCEIRO
- * Versão local independente 12.1
+ * Versão local independente 12.2
  *
  * Armazenamento: IndexedDB
  * Criptografia: AES-GCM 256 bits
@@ -15,6 +15,7 @@
  * - Restauração atômica.
  * - Compatibilidade com backups v1, v2 e v3.
  * - Melhor suporte ao Safari/iPhone.
+ * - Exportação informa cancelamento e início do download sem afirmar salvamento não confirmado.
  * - Preservação de settledAt.
  * - Tratamento reforçado de erros.
  * - Funcionamento independente do Supabase.
@@ -1751,40 +1752,66 @@ $('cancelEditBtn').onclick = () => {
 /* EXPORTAÇÃO DE BACKUP */
 
 async function downloadBackup(blob, name) {
-  const file = new File(
-    [blob],
-    name,
-    {
-      type: 'application/json'
-    }
-  );
+  if (!(blob instanceof Blob) || blob.size <= 0) {
+    throw new Error('O arquivo de backup está vazio ou inválido.');
+  }
 
   /*
-   * No iPhone, tenta abrir o menu nativo
-   * de compartilhamento para salvar em Arquivos.
+   * No iPhone, abre o compartilhamento nativo.
+   * O cancelamento é tratado separadamente: não informa
+   * que o arquivo foi salvo quando o usuário fecha a janela.
    */
   if (
-    navigator.share &&
-    navigator.canShare &&
-    navigator.canShare({ files: [file] })
+    typeof File !== 'undefined' &&
+    typeof navigator.share === 'function'
   ) {
-    try {
-      await navigator.share({
-        files: [file],
-        title: 'Backup Meu Controle Financeiro'
-      });
+    const file = new File(
+      [blob],
+      name,
+      { type: 'application/json' }
+    );
 
-      return;
+    let canShareFile = false;
+
+    try {
+      canShareFile =
+        typeof navigator.canShare === 'function' &&
+        navigator.canShare({ files: [file] });
     } catch (error) {
-      if (error.name === 'AbortError') {
-        return;
+      canShareFile = false;
+    }
+
+    if (canShareFile) {
+      try {
+        await navigator.share({
+          files: [file],
+          title: 'Backup Meu Controle Financeiro'
+        });
+
+        return 'shared';
+
+      } catch (error) {
+        if (error && error.name === 'AbortError') {
+          return 'cancelled';
+        }
+
+        console.warn(
+          '[MCF] Compartilhamento indisponível; tentando download:',
+          error
+        );
       }
     }
   }
 
   /*
    * Alternativa para navegadores sem compartilhamento.
+   * O clique inicia o download, mas o navegador não informa
+   * se o usuário concluiu o salvamento do arquivo.
    */
+  if (typeof URL.createObjectURL !== 'function') {
+    throw new Error('Este navegador não permite gerar o arquivo de backup.');
+  }
+
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
 
@@ -1793,12 +1820,21 @@ async function downloadBackup(blob, name) {
   link.style.display = 'none';
 
   document.body.appendChild(link);
-  link.click();
-  link.remove();
 
-  setTimeout(() => {
+  try {
+    link.click();
+  } catch (error) {
+    URL.revokeObjectURL(url);
+    throw new Error('O navegador não conseguiu iniciar o download do backup.');
+  } finally {
+    link.remove();
+  }
+
+  window.setTimeout(() => {
     URL.revokeObjectURL(url);
   }, 60000);
+
+  return 'download-started';
 }
 
 $('exportBtn').onclick = async () => {
@@ -1871,12 +1907,32 @@ $('exportBtn').onclick = async () => {
       );
     }
 
-    await downloadBackup(
+    const exportResult = await downloadBackup(
       blob,
       `backup-meu-financeiro-${today()}.json`
     );
 
-    setStatus('Backup preparado com sucesso.');
+    if (exportResult === 'cancelled') {
+      setStatus('Exportação cancelada. Nenhum salvamento foi confirmado.');
+      return;
+    }
+
+    if (exportResult === 'shared') {
+      setStatus(
+        'Compartilhamento concluído. Confira se o arquivo foi salvo no destino escolhido.'
+      );
+      alert(
+        'O menu de compartilhamento foi concluído. Verifique se você salvou o arquivo em Arquivos ou no destino escolhido.'
+      );
+      return;
+    }
+
+    setStatus(
+      'Download iniciado. Confira se o arquivo apareceu em Arquivos ou Downloads.'
+    );
+    alert(
+      'O download do backup foi iniciado. Verifique se o arquivo foi efetivamente salvo antes de fechar o aplicativo.'
+    );
 
   } catch (error) {
     alert(
