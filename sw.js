@@ -1,122 +1,111 @@
-
 'use strict';
 
 /*
- * MEU CONTROLE FINANCEIRO
- * Service Worker v12.2
+ * Meu Controle Financeiro
+ * Service Worker v12.4
  *
  * Aplicativo local independente do Supabase.
- *
- * Melhorias:
- * - Cache dos arquivos principais.
- * - Cache dos ícones 192 e 512.
- * - Estratégia Network First.
- * - Fallback offline para index.html.
- * - Atualização automática.
- * - Exclusão de caches antigos.
- * - Proteção de recursos externos.
- * - Somente requisições GET.
- * - Compatibilidade com GitHub Pages.
+ * - Rede primeiro para os arquivos do aplicativo.
+ * - Cache como alternativa offline.
+ * - Atualização automática e limpeza de caches antigos.
+ * - Não intercepta serviços ou arquivos externos.
+ * - Não intercepta métodos diferentes de GET.
  */
 
-const CACHE_NAME = 'mcf-offline-v12-2';
+const CACHE_NAME = 'mcf-offline-v12-4';
 
-const APP_FILES = [
+const SCOPE_URL = new URL(self.registration.scope);
+const SCOPE_PATH = SCOPE_URL.pathname;
+
+const CORE_FILES = [
   './index.html',
   './app.js',
-  './manifest.json',
+  './manifest.json'
+];
+
+const OPTIONAL_FILES = [
   './icon-192.png',
   './icon-512.png'
 ];
 
-const SCOPE_URL = new URL(
-  self.registration.scope
-);
-
-const SCOPE_PATH = SCOPE_URL.pathname;
-
-const APP_URLS = APP_FILES.map(path =>
+const CORE_URLS = CORE_FILES.map(path =>
   new URL(path, SCOPE_URL).href
 );
 
-const INDEX_URL = new URL(
-  './index.html',
-  SCOPE_URL
-).href;
+const INDEX_URL = new URL('./index.html', SCOPE_URL).href;
+
+const APP_PATHS = new Set(
+  [...CORE_FILES, ...OPTIONAL_FILES].map(path =>
+    new URL(path, SCOPE_URL).pathname
+  )
+);
 
 /* INSTALAÇÃO */
-
 self.addEventListener('install', event => {
-  event.waitUntil(
-    (async () => {
-      const cache = await caches.open(CACHE_NAME);
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE_NAME);
+
+    // Os três arquivos essenciais precisam ser armazenados.
+    await cache.addAll(CORE_URLS);
+
+    // Ícones são opcionais para não impedir a instalação do app
+    // caso algum deles ainda não esteja publicado no repositório.
+    for (const path of OPTIONAL_FILES) {
+      const url = new URL(path, SCOPE_URL).href;
 
       try {
-        await cache.addAll(APP_URLS);
+        const response = await fetch(url, {
+          cache: 'no-store'
+        });
 
-        await self.skipWaiting();
-
+        if (response.ok && response.type !== 'opaque') {
+          await cache.put(url, response);
+        }
       } catch (error) {
-        console.error(
-          '[MCF] Falha ao preparar cache:',
-          error
+        console.warn(
+          '[MCF] Ícone opcional indisponível:',
+          path
         );
-
-        await caches.delete(CACHE_NAME);
-
-        throw error;
       }
-    })()
-  );
+    }
+
+    await self.skipWaiting();
+  })());
 });
 
 /* ATIVAÇÃO E LIMPEZA */
-
 self.addEventListener('activate', event => {
-  event.waitUntil(
-    (async () => {
-      const cacheNames = await caches.keys();
+  event.waitUntil((async () => {
+    const names = await caches.keys();
 
-      await Promise.all(
-        cacheNames
-          .filter(name =>
-            name.startsWith('mcf-offline-') &&
-            name !== CACHE_NAME
-          )
-          .map(name => caches.delete(name))
-      );
+    await Promise.all(names
+      .filter(name =>
+        name.startsWith('mcf-offline-') &&
+        name !== CACHE_NAME
+      )
+      .map(name => caches.delete(name))
+    );
 
-      await self.clients.claim();
+    await self.clients.claim();
 
-      console.info(
-        '[MCF] Service Worker v12.2 ativado.'
-      );
-    })()
-  );
+    console.info(
+      '[MCF] Service Worker v12.4 ativado.'
+    );
+  })());
 });
 
-/* IDENTIFICAÇÃO DOS ARQUIVOS DO APLICATIVO */
-
-function getAppUrl(requestUrl) {
+/* IDENTIFICA ARQUIVOS DO APLICATIVO */
+function getAppPath(requestUrl) {
   const url = new URL(requestUrl);
 
-  if (url.origin !== SCOPE_URL.origin) {
-    return null;
-  }
+  if (url.origin !== SCOPE_URL.origin) return null;
+  if (!url.pathname.startsWith(SCOPE_PATH)) return null;
+  if (!APP_PATHS.has(url.pathname)) return null;
 
-  if (!url.pathname.startsWith(SCOPE_PATH)) {
-    return null;
-  }
-
-  return APP_URLS.find(appUrl => {
-    const app = new URL(appUrl);
-
-    return app.pathname === url.pathname;
-  }) || null;
+  return url.pathname;
 }
 
-/* ARMAZENAMENTO SEGURO NO CACHE */
-
+/* ATUALIZA CACHE SEM INTERROMPER A RESPOSTA */
 async function updateCache(cacheKey, response) {
   if (
     !response ||
@@ -133,7 +122,6 @@ async function updateCache(cacheKey, response) {
       cacheKey,
       response.clone()
     );
-
   } catch (error) {
     console.warn(
       '[MCF] Não foi possível atualizar o cache:',
@@ -142,30 +130,35 @@ async function updateCache(cacheKey, response) {
   }
 }
 
-/* RECUPERAÇÃO OFFLINE */
-
-async function offlineFallback(request, appUrl) {
+/* ALTERNATIVA OFFLINE */
+async function offlineFallback(
+  request,
+  appPath,
+  isNavigation
+) {
   const cache = await caches.open(CACHE_NAME);
 
-  // Primeiro tenta recuperar o arquivo solicitado.
-  if (appUrl) {
-    const cachedFile = await cache.match(appUrl);
+  if (appPath) {
+    const canonicalUrl = new URL(
+      appPath,
+      SCOPE_URL
+    ).href;
 
-    if (cachedFile) {
-      return cachedFile;
-    }
+    const cachedFile = await cache.match(
+      canonicalUrl
+    );
+
+    if (cachedFile) return cachedFile;
   }
 
-  // Em navegação, recupera a página inicial.
-  const home = await cache.match(INDEX_URL);
+  if (isNavigation) {
+    const home = await cache.match(INDEX_URL);
 
-  if (home) {
-    return home;
+    if (home) return home;
   }
 
   return new Response(
-    'Meu Controle Financeiro está indisponível. ' +
-    'Conecte-se à internet e abra o aplicativo novamente.',
+    'Meu Controle Financeiro está indisponível no momento. Conecte-se à internet e abra o aplicativo novamente.',
     {
       status: 503,
       headers: {
@@ -176,17 +169,12 @@ async function offlineFallback(request, appUrl) {
   );
 }
 
-/* INTERCEPTAÇÃO DE REQUISIÇÕES */
-
+/* REQUISIÇÕES */
 self.addEventListener('fetch', event => {
   const request = event.request;
 
-  // Não interceptar POST, PUT, DELETE etc.
-  if (request.method !== 'GET') {
-    return;
-  }
+  if (request.method !== 'GET') return;
 
-  // Não interceptar requisições externas.
   const requestUrl = new URL(request.url);
 
   if (requestUrl.origin !== self.location.origin) {
@@ -196,14 +184,6 @@ self.addEventListener('fetch', event => {
   const isNavigation =
     request.mode === 'navigate';
 
-  const appUrl = getAppUrl(request.url);
-
-  // Ignorar recursos que não pertencem ao aplicativo.
-  if (!isNavigation && !appUrl) {
-    return;
-  }
-
-  // Não interceptar navegações fora do escopo.
   if (
     isNavigation &&
     !requestUrl.pathname.startsWith(SCOPE_PATH)
@@ -211,54 +191,47 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  event.respondWith(
-    (async () => {
-      try {
-        // Tenta obter a versão mais recente da rede.
-        const response = await fetch(request, {
-          cache: 'no-store'
-        });
+  const appPath = getAppPath(request.url);
 
-        if (response && response.ok) {
-          const cacheKey = isNavigation
-            ? INDEX_URL
-            : appUrl;
+  if (!isNavigation && !appPath) {
+    return;
+  }
 
-          await updateCache(
-            cacheKey,
-            response
-          );
+  event.respondWith((async () => {
+    try {
+      const response = await fetch(request, {
+        cache: 'no-store'
+      });
 
-          return response;
-        }
+      if (response && response.ok) {
+        const cacheKey = isNavigation
+          ? INDEX_URL
+          : new URL(appPath, SCOPE_URL).href;
 
-        // Respostas HTTP de erro também usam o cache como alternativa.
-        console.warn(
-          '[MCF] Resposta HTTP não satisfatória. Utilizando cache:',
-          response ? response.status : 'sem resposta'
+        await updateCache(
+          cacheKey,
+          response
         );
 
-        return offlineFallback(
-          request,
-          appUrl
-        );
-
-      } catch (error) {
-        console.warn(
-          '[MCF] Rede indisponível. Utilizando cache.'
-        );
-
-        return offlineFallback(
-          request,
-          appUrl
-        );
+        return response;
       }
-    })()
-  );
+
+      return offlineFallback(
+        request,
+        appPath,
+        isNavigation
+      );
+
+    } catch (error) {
+      return offlineFallback(
+        request,
+        appPath,
+        isNavigation
+      );
+    }
+  })());
 });
 
-/* FINALIZAÇÃO */
-
 console.info(
-  '[MCF] Service Worker v12.2 carregado.'
+  '[MCF] Service Worker v12.4 carregado.'
 );
