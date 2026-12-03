@@ -2,7 +2,7 @@
 
 /*
  * MEU CONTROLE FINANCEIRO
- * Versão local independente 12.3
+ * Versão local independente 12.4
  *
  * Armazenamento: IndexedDB
  * Criptografia: AES-GCM 256 bits
@@ -19,7 +19,6 @@
  * - Preservação de settledAt.
  * - Tratamento reforçado de erros.
  * - Funcionamento independente do Supabase.
- * - Renda do planejamento calculada automaticamente pelas receitas recebidas no mês.
  */
 
 const DB = 'mcf-db';
@@ -36,10 +35,21 @@ const CATEGORIES = [
   'Educação',
   'Lazer',
   'Contas',
-  'Salário',
   'Investimentos',
   'Outros'
 ];
+
+const DEFAULT_PLAN_PERCENTAGES = {
+  'Moradia': 30,
+  'Alimentação': 15,
+  'Transporte': 10,
+  'Saúde': 5,
+  'Educação': 5,
+  'Lazer': 5,
+  'Contas': 10,
+  'Investimentos': 15,
+  'Outros': 5
+};
 
 const $ = id => document.getElementById(id);
 
@@ -525,12 +535,28 @@ function normalizePlan(value) {
     ? value
     : {};
 
+  const updatedAt = Number(source.updatedAt || 0);
+  const sourcePercentages = source.percentages &&
+    typeof source.percentages === 'object'
+      ? source.percentages
+      : {};
+
+  const hasExistingDistribution = CATEGORIES.some(category => {
+    const n = Number(sourcePercentages[category] ?? 0);
+    return Number.isFinite(n) && n > 0;
+  });
+
+  const useDefaults =
+    (!Number.isFinite(updatedAt) || updatedAt <= 0) &&
+    !hasExistingDistribution;
+
   const percentages = {};
 
   for (const category of CATEGORIES) {
-    const n = Number(
-      source.percentages?.[category] ?? 0
-    );
+    const raw = sourcePercentages[category];
+    const n = useDefaults
+      ? DEFAULT_PLAN_PERCENTAGES[category]
+      : Number(raw ?? 0);
 
     percentages[category] =
       Number.isFinite(n) && n >= 0 && n <= 100
@@ -539,18 +565,15 @@ function normalizePlan(value) {
   }
 
   const income = Number(source.income || 0);
-  const updatedAt = Number(source.updatedAt || 0);
 
   return {
     income:
       Number.isFinite(income) && income >= 0
         ? income
         : 0,
-
     percentages,
-
     updatedAt:
-      validTimestamp(updatedAt)
+      Number.isFinite(updatedAt) && updatedAt >= 0
         ? updatedAt
         : 0
   };
@@ -576,6 +599,7 @@ function validateVaultData(data) {
   ) {
     throw new Error('Conteúdo do cofre inválido.');
   }
+    }
 
   const normalizedRecords = normalizeRecords(
     data.records || []
@@ -1174,11 +1198,479 @@ function render() {
 }
 
 /* PLANEJAMENTO */
+);
 
-/*
- * Calcula a renda efetivamente recebida no mês.
- * Receitas pendentes não entram nessa soma.
- */
+/* BACKUP */
+
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+
+  link.href = url;
+  link.download = filename;
+  link.style.display = 'none';
+
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+
+  setTimeout(() => {
+    URL.revokeObjectURL(url);
+  }, 30000);
+}
+
+async function exportBackup() {
+  if (!key) {
+    throw new Error(
+      'Desbloqueie o aplicativo antes de criar um backup.'
+    );
+  }
+
+  /*
+   * Aguarda todas as gravações pendentes.
+   */
+  await writeQueue;
+
+  /*
+   * Lê o conteúdo realmente persistido,
+   * em vez de confiar apenas na memória.
+   */
+  const meta = await dbGet('meta');
+  const encryptedData = await dbGet('data');
+
+  validateMeta(meta);
+
+  if (!encryptedData) {
+    throw new Error(
+      'Não há dados salvos para criar o backup.'
+    );
+  }
+
+  const data = await decrypt(
+    encryptedData,
+    key
+  );
+
+  const validated = validateVaultData(data);
+
+  const backup = {
+    app: 'Meu Controle Financeiro',
+    version: 3,
+    createdAt: new Date().toISOString(),
+    meta: {
+      salt: meta.salt,
+      userId: meta.userId || null
+    },
+    payload: await encrypt(validated)
+  };
+
+  const blob = new Blob(
+    [JSON.stringify(backup)],
+    {
+      type: 'application/json'
+    }
+  );
+
+  if (blob.size > BACKUP_MAX_SIZE) {
+    throw new Error(
+      'O backup ultrapassou o tamanho máximo permitido.'
+    );
+  }
+
+  const filename =
+    `meu-controle-financeiro-backup-${today()}.json`;
+
+  downloadBlob(blob, filename);
+
+  alert(
+    'O arquivo de backup foi preparado para download. ' +
+    'No iPhone, confira os Downloads ou escolha “Salvar em Arquivos” no menu de compartilhamento.'
+  );
+}
+
+$('backupBtn').onclick = async () => {
+  try {
+    await exportBackup();
+
+  } catch (error) {
+    alert(
+      'Não foi possível criar o backup: ' +
+      (error.message || 'erro desconhecido.')
+    );
+  }
+};
+
+/* RESTAURAÇÃO */
+
+async function parseBackupFile(file) {
+  if (!file) {
+    throw new Error('Nenhum arquivo foi selecionado.');
+  }
+
+  if (file.size > BACKUP_MAX_SIZE) {
+    throw new Error(
+      'O arquivo é maior que o limite permitido.'
+    );
+  }
+
+  const text = await file.text();
+
+  let backup;
+
+  try {
+    backup = JSON.parse(text);
+  } catch {
+    throw new Error(
+      'O arquivo selecionado não contém um backup válido.'
+    );
+  }
+
+  if (
+    !backup ||
+    typeof backup !== 'object' ||
+    backup.app !== 'Meu Controle Financeiro'
+  ) {
+    throw new Error(
+      'Este arquivo não pertence ao Meu Controle Financeiro.'
+    );
+  }
+
+  if (![1, 2, 3].includes(Number(backup.version))) {
+    throw new Error(
+      'A versão deste backup não é compatível.'
+    );
+  }
+
+  return backup;
+}
+
+async function restoreBackup(file, pass) {
+  if (!pass || pass.length < 8) {
+    throw new Error(
+      'Informe a senha utilizada para proteger o backup.'
+    );
+  }
+
+  const backup = await parseBackupFile(file);
+
+  let restoredData;
+  let restoredMeta;
+
+  if (backup.version === 1) {
+    if (
+      !backup.meta ||
+      !backup.payload
+    ) {
+      throw new Error(
+        'Estrutura do backup antigo inválida.'
+      );
+    }
+
+    validateMeta(backup.meta);
+
+    const backupKey = await derive(
+      pass,
+      backup.meta.salt
+    );
+
+    restoredData = await decrypt(
+      backup.payload,
+      backupKey
+    );
+
+    restoredMeta = {
+      salt: backup.meta.salt,
+      userId: backup.meta.userId || null
+    };
+
+  } else {
+    validateEncryptedPayload(backup.payload);
+
+    const backupKey = await derive(
+      pass,
+      backup.payload.salt
+    );
+
+    restoredData = await decrypt(
+      {
+        iv: backup.payload.iv,
+        data: backup.payload.data
+      },
+      backupKey
+    );
+
+    restoredMeta = {
+      salt: backup.payload.salt,
+      userId: backup.meta?.userId || null
+    };
+  }
+
+  const validatedData = validateVaultData(
+    restoredData
+  );
+
+  const restoredKey = await derive(
+    pass,
+    restoredMeta.salt
+  );
+
+  /*
+   * Criptografa antes de alterar o cofre atual.
+   * Se houver erro, os dados existentes permanecem.
+   */
+  const encrypted = await encrypt(
+    validatedData,
+    restoredKey
+  );
+
+  await dbSetMany({
+    meta: restoredMeta,
+    data: encrypted
+  });
+
+  key = restoredKey;
+
+  applyVaultData(validatedData);
+
+  localRevision = 0;
+  syncedRevision = 0;
+
+  sessionGeneration++;
+
+  currentUser = null;
+  cloudEnabled = false;
+
+  clearTimeout(syncTimer);
+
+  await openApp();
+}
+
+$('restoreBtn').onclick = () => {
+  $('restoreFile').click();
+};
+
+$('restoreFile').onchange = async event => {
+  const file = event.target.files?.[0];
+
+  if (!file) return;
+
+  const pass = prompt(
+    'Digite a senha usada para proteger este backup:'
+  );
+
+  if (!pass) {
+    event.target.value = '';
+    return;
+  }
+
+  if (!confirm(
+    'A restauração substituirá os dados atuais deste aparelho. Deseja continuar?'
+  )) {
+    event.target.value = '';
+    return;
+  }
+
+  try {
+    await restoreBackup(file, pass);
+
+    alert(
+      'Backup restaurado com sucesso.'
+    );
+
+  } catch (error) {
+    alert(
+      'Não foi possível restaurar o backup: ' +
+      (error.message || 'erro desconhecido.')
+    );
+
+  } finally {
+    event.target.value = '';
+  }
+};
+
+/* SAIR */
+
+async function logout() {
+  if (!confirm(
+    'Deseja sair e bloquear o aplicativo?'
+  )) return;
+
+  /*
+   * Aguarda a fila de gravação antes de bloquear.
+   */
+  try {
+    await writeQueue;
+  } catch (error) {
+    alert(
+      'A última gravação apresentou um erro: ' +
+      error.message +
+      '\nO aplicativo será bloqueado mesmo assim.'
+    );
+  }
+
+  sessionGeneration++;
+
+  clearTimeout(syncTimer);
+
+  key = null;
+
+  records = [];
+  deletedIds = [];
+
+  currentUser = null;
+  cloudEnabled = false;
+
+  goal = 15;
+  goalUpdatedAt = 0;
+
+  plan = normalizePlan({});
+
+  editingRecordId = null;
+
+  if ($('pass')) $('pass').value = '';
+
+  if ($('app')) $('app').classList.add('hidden');
+  if ($('lock')) $('lock').classList.remove('hidden');
+
+  setStatus(
+    'Aplicativo bloqueado. Os dados permanecem salvos neste aparelho.'
+  );
+
+  showMessage('');
+}
+
+if ($('logoutBtn')) {
+  $('logoutBtn').addEventListener(
+    'click',
+    logout
+  );
+}
+
+/* CANCELAR EDIÇÃO */
+
+if ($('cancelEditBtn')) {
+  $('cancelEditBtn').addEventListener(
+    'click',
+    () => {
+      resetEntryForm();
+      showTab('home');
+    }
+  );
+}
+
+/* ATUALIZAÇÃO DA INTERFACE */
+
+document.querySelectorAll('[data-tab]')
+  .forEach(button => {
+    button.addEventListener('click', () => {
+      showTab(button.dataset.tab);
+    });
+  });
+
+if ($('type')) {
+  $('type').addEventListener('change', () => {
+    const type = $('type').value;
+
+    if (type === 'in') {
+      $('category').value = 'Salário';
+    } else if ($('category').value === 'Salário') {
+      $('category').value = 'Moradia';
+    }
+  });
+}
+
+/* SERVICE WORKER */
+
+async function registerServiceWorker() {
+  if (!('serviceWorker' in navigator)) {
+    return;
+  }
+
+  if (location.protocol !== 'https:' &&
+      location.hostname !== 'localhost') {
+    return;
+  }
+
+  try {
+    await navigator.serviceWorker.register('./sw.js');
+
+  } catch (error) {
+    console.warn(
+      'Não foi possível registrar o Service Worker:',
+      error
+    );
+  }
+}
+
+/* INICIALIZAÇÃO */
+
+async function boot() {
+  await registerServiceWorker();
+
+  const meta = await dbGet('meta');
+  const blob = await dbGet('data');
+
+  const hasVault = Boolean(meta && blob);
+
+  if ($('createBtn')) {
+    $('createBtn').classList.toggle(
+      'hidden',
+      hasVault
+    );
+  }
+
+  if ($('loginBtn')) {
+    $('loginBtn').classList.toggle(
+      'hidden',
+      !hasVault
+    );
+  }
+
+  if ($('offlineBtn')) {
+    $('offlineBtn').classList.toggle(
+      'hidden',
+      !hasVault
+    );
+  }
+
+  if ($('lock')) $('lock').classList.remove('hidden');
+  if ($('app')) $('app').classList.add('hidden');
+
+  if (hasVault) {
+    setStatus(
+      'Cofre encontrado neste aparelho. Digite sua senha para entrar.'
+    );
+  } else {
+    setStatus(
+      'Crie sua senha para começar a usar o aplicativo.'
+    );
+  }
+}
+
+boot().catch(error => {
+  console.error('Falha na inicialização:', error);
+
+  showMessage(
+    'Não foi possível iniciar o aplicativo: ' +
+    (error.message || 'erro desconhecido.')
+  );
+});
+
+/* TRATAMENTO GLOBAL DE ERROS */
+
+window.addEventListener('unhandledrejection', event => {
+  console.error(
+    'Erro assíncrono não tratado:',
+    event.reason
+  );
+});
+
+window.addEventListener('error', event => {
+  console.error(
+    'Erro de execução:',
+    event.error || event.message
+  );
+});
 function getMonthlyReceivedIncome(referenceMonth = month()) {
   return records
     .filter(item =>
@@ -1186,29 +1678,28 @@ function getMonthlyReceivedIncome(referenceMonth = month()) {
       item.status === 'received' &&
       effectiveDate(item).slice(0, 7) === referenceMonth
     )
-    .reduce((total, item) => {
-      return total + Number(item.value || 0);
-    }, 0);
+    .reduce((total, item) => total + Number(item.value || 0), 0);
 }
 
 function renderPlanning() {
   if (!$('planningList')) return;
 
-  const currentMonth = month();
-
+  const referenceMonth = month();
   const monthRecords = records.filter(
-    item =>
-      effectiveDate(item).slice(0, 7) === currentMonth
+    item => effectiveDate(item).slice(0, 7) === referenceMonth
   );
 
-  /*
-   * A renda é sempre calculada automaticamente
-   * pelas receitas recebidas no mês atual.
-   *
-   * O valor manual antigo de plan.income não
-   * pode mais substituir a renda efetivamente recebida.
-   */
-  const plannedIncome = getMonthlyReceivedIncome(currentMonth);
+  const plannedIncome = getMonthlyReceivedIncome(referenceMonth);
+  plan.income = plannedIncome;
+
+  if ($('planIncome')) {
+    $('planIncome').value = plannedIncome > 0
+      ? plannedIncome.toFixed(2)
+      : '';
+    $('planIncome').readOnly = true;
+    $('planIncome').title =
+      'Calculada automaticamente pelas receitas recebidas neste mês.';
+  }
 
   const totalPercent = CATEGORIES.reduce(
     (total, category) =>
@@ -1216,96 +1707,126 @@ function renderPlanning() {
     0
   );
 
-  if ($('planIncome')) {
-    $('planIncome').value = plannedIncome > 0
-      ? plannedIncome.toFixed(2)
-      : '';
-
-    /*
-     * O campo é somente para leitura.
-     * Seu valor continua sendo atualizado pelo JavaScript.
-     */
-    $('planIncome').readOnly = true;
-
-    $('planIncome').setAttribute(
-      'title',
-      'Renda calculada automaticamente pelas receitas recebidas neste mês.'
+  if ($('planPercentTotal')) {
+    $('planPercentTotal').textContent =
+      `Total distribuído: ${totalPercent.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`;
+    $('planPercentTotal').classList.toggle(
+      'warning-text',
+      totalPercent > 100.0001
     );
   }
+
+  $('planningList').innerHTML = CATEGORIES.map(category => {
+    const percent = Number(plan.percentages[category] || 0);
+    const budget = plannedIncome * percent / 100;
+
+    const spent = monthRecords
+      .filter(item =>
+        item.type === 'out' &&
+        item.category === category &&
+        item.status === 'paid'
+      )
+      .reduce((total, item) => total + item.value, 0);
+
+    const remaining = budget - spent;
+
+    return `
+      <div class="plan-row" data-plan-row="${esc(category)}">
+        <div class="plan-head">
+          <strong>${esc(category)}</strong>
+          <span data-plan-budget>${money(budget)}</span>
+        </div>
+
+        <div class="plan-inputs">
+          <label>Percentual (%)
+            <input
+              type="number"
+              min="0"
+              max="100"
+              step="0.01"
+              inputmode="decimal"
+              data-plan-category="${esc(category)}"
+              data-plan-percent
+              value="${percent}">
+          </label>
+
+          <label>Valor previsto (R$)
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              inputmode="decimal"
+              data-plan-value="${esc(category)}"
+              value="${budget.toFixed(2)}"
+              ${plannedIncome <= 0 ? 'disabled' : ''}>
+          </label>
+        </div>
+
+        <div class="muted plan-detail">
+          Gasto realizado: ${money(spent)}<br>
+          Disponível: <strong class="${remaining < 0 ? 'negative' : ''}">${money(remaining)}</strong>
+        </div>
+
+        <progress max="100" value="${budget > 0 ? Math.min(100, spent / budget * 100) : 0}"></progress>
+      </div>
+    `;
+  }).join('');
+}
+
+function updatePlanningTotal() {
+  const fields = $('planningList')?.querySelectorAll('[data-plan-percent]') || [];
+  const total = Array.from(fields).reduce((sum, field) => {
+    const value = field.value.trim() === '' ? 0 : Number(field.value);
+    return sum + (Number.isFinite(value) ? value : 0);
+  }, 0);
 
   if ($('planPercentTotal')) {
     $('planPercentTotal').textContent =
-      `Total distribuído: ${totalPercent.toLocaleString('pt-BR')}%`;
-
+      `Total distribuído: ${total.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`;
     $('planPercentTotal').classList.toggle(
       'warning-text',
-      totalPercent > 100
+      total > 100.0001
     );
   }
+}
 
-  $('planningList').innerHTML =
-    CATEGORIES.map(category => {
-      const percent = Number(
-        plan.percentages[category] || 0
-      );
+function handlePlanningInput(event) {
+  const field = event.target;
+  if (!(field instanceof HTMLInputElement)) return;
 
-      const budget = plannedIncome * percent / 100;
+  const income = getMonthlyReceivedIncome();
 
-      const spent = monthRecords
-        .filter(
-          item =>
-            item.type === 'out' &&
-            item.category === category &&
-            item.status === 'paid'
-        )
-        .reduce((total, item) => {
-          return total + Number(item.value || 0);
-        }, 0);
+  if (field.hasAttribute('data-plan-percent')) {
+    const category = field.dataset.planCategory;
+    const raw = field.value.trim();
+    const percent = raw === '' ? 0 : Number(raw);
+    const valueField = $('planningList').querySelector(
+      `[data-plan-value="${CSS.escape(category)}"]`
+    );
+    const budgetLabel = field.closest('.plan-row')?.querySelector('[data-plan-budget]');
 
-      const remaining = budget - spent;
+    if (valueField && Number.isFinite(percent)) {
+      const amount = income * percent / 100;
+      valueField.value = amount.toFixed(2);
+      if (budgetLabel) budgetLabel.textContent = money(amount);
+    }
+  } else if (field.hasAttribute('data-plan-value')) {
+    const category = field.dataset.planValue;
+    const raw = field.value.trim();
+    const amount = raw === '' ? 0 : Number(raw);
+    const percentField = $('planningList').querySelector(
+      `[data-plan-category="${CSS.escape(category)}"]`
+    );
+    const budgetLabel = field.closest('.plan-row')?.querySelector('[data-plan-budget]');
 
-      return `
-        <div class="plan-row">
+    if (percentField && Number.isFinite(amount) && income > 0) {
+      const percent = amount / income * 100;
+      percentField.value = percent.toFixed(2);
+      if (budgetLabel) budgetLabel.textContent = money(amount);
+    }
+  }
 
-          <div class="plan-head">
-            <strong>${esc(category)}</strong>
-            <span>${money(budget)}</span>
-          </div>
-
-          <div class="plan-inputs">
-
-            <label>Percentual
-              <input
-                type="number"
-                min="0"
-                max="100"
-                step="0.5"
-                data-plan-category="${esc(category)}"
-                value="${percent}">
-            </label>
-
-            <div class="muted plan-detail">
-              Gasto realizado: ${money(spent)}<br>
-              Disponível:
-              <strong class="${remaining < 0 ? 'negative' : ''}">
-                ${money(remaining)}
-              </strong>
-            </div>
-
-          </div>
-
-          <progress
-            max="100"
-            value="${
-              budget > 0
-                ? Math.min(100, spent / budget * 100)
-                : 0
-            }">
-          </progress>
-
-        </div>
-      `;
-    }).join('');
+  updatePlanningTotal();
 }
 
 /* PESQUISA MENSAL */
@@ -1643,46 +2164,32 @@ $('saveBtn').onclick = async () => {
 /* PLANEJAMENTO */
 
 $('planSave').onclick = async () => {
-  /*
-   * A renda não é digitada manualmente.
-   * É calculada a partir das receitas recebidas no mês.
-   */
   const income = getMonthlyReceivedIncome();
-
   const percentages = {};
   let total = 0;
 
   for (const category of CATEGORIES) {
-    const field = document.querySelector(
+    const field = $('planningList')?.querySelector(
       `[data-plan-category="${CSS.escape(category)}"]`
     );
+    const raw = field?.value ?? '0';
+    const value = raw.trim() === '' ? 0 : Number(raw);
 
-    const value = Number(field?.value || 0);
-
-    if (
-      !Number.isFinite(value) ||
-      value < 0 ||
-      value > 100
-    ) {
-      return alert(
-        `Percentual inválido em ${category}.`
-      );
+    if (!Number.isFinite(value) || value < 0 || value > 100) {
+      return alert(`Percentual inválido em ${category}.`);
     }
 
-    percentages[category] = value;
+    percentages[category] = Number(value.toFixed(2));
     total += value;
   }
 
   if (total > 100.0001) {
     return alert(
-      `A soma das porcentagens é ` +
-      `${total.toLocaleString('pt-BR')}%. ` +
-      'O total não pode ultrapassar 100%.'
+      `A soma das porcentagens é ${total.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%. O total não pode ultrapassar 100%.`
     );
   }
 
   const oldPlan = plan;
-
   plan = {
     income,
     percentages,
@@ -1691,20 +2198,13 @@ $('planSave').onclick = async () => {
 
   try {
     await persistLocal();
-
     scheduleSync();
     renderPlanning();
-
     alert('Planejamento financeiro salvo.');
-
   } catch (error) {
     plan = oldPlan;
     renderPlanning();
-
-    alert(
-      'Não foi possível salvar o planejamento: ' +
-      error.message
-    );
+    alert('Não foi possível salvar o planejamento: ' + error.message);
   }
 };
 
@@ -1751,6 +2251,8 @@ $('goalSave').onclick = async () => {
 
 /* EVENTOS */
 
+$('planningList').addEventListener('input', handlePlanningInput);
+
 $('expenseMonth').addEventListener(
   'change',
   renderExpenses
@@ -1769,6 +2271,7 @@ $('expenseList').addEventListener(
 $('transactions').addEventListener(
   'click',
   handleRecordAction
+);
 );
 
 $('cancelEditBtn').onclick = () => {
