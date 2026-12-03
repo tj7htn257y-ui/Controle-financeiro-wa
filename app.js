@@ -2,7 +2,7 @@
 
 /*
  * MEU CONTROLE FINANCEIRO
- * Versão local independente 12.2
+ * Versão local independente 12.3
  *
  * Armazenamento: IndexedDB
  * Criptografia: AES-GCM 256 bits
@@ -19,6 +19,7 @@
  * - Preservação de settledAt.
  * - Tratamento reforçado de erros.
  * - Funcionamento independente do Supabase.
+ * - Renda do planejamento calculada automaticamente pelas receitas recebidas no mês.
  */
 
 const DB = 'mcf-db';
@@ -1174,34 +1175,62 @@ function render() {
 
 /* PLANEJAMENTO */
 
+/*
+ * Calcula a renda efetivamente recebida no mês.
+ * Receitas pendentes não entram nessa soma.
+ */
+function getMonthlyReceivedIncome(referenceMonth = month()) {
+  return records
+    .filter(item =>
+      item.type === 'in' &&
+      item.status === 'received' &&
+      effectiveDate(item).slice(0, 7) === referenceMonth
+    )
+    .reduce((total, item) => {
+      return total + Number(item.value || 0);
+    }, 0);
+}
+
 function renderPlanning() {
   if (!$('planningList')) return;
 
+  const currentMonth = month();
+
   const monthRecords = records.filter(
     item =>
-      effectiveDate(item).slice(0, 7) === month()
+      effectiveDate(item).slice(0, 7) === currentMonth
   );
 
-  const received = monthRecords
-    .filter(
-      item =>
-        item.type === 'in' &&
-        item.status === 'received'
-    )
-    .reduce((s, i) => s + i.value, 0);
-
-  const plannedIncome = Number(plan.income) > 0
-    ? Number(plan.income)
-    : received;
+  /*
+   * A renda é sempre calculada automaticamente
+   * pelas receitas recebidas no mês atual.
+   *
+   * O valor manual antigo de plan.income não
+   * pode mais substituir a renda efetivamente recebida.
+   */
+  const plannedIncome = getMonthlyReceivedIncome(currentMonth);
 
   const totalPercent = CATEGORIES.reduce(
-    (s, c) =>
-      s + Number(plan.percentages[c] || 0),
+    (total, category) =>
+      total + Number(plan.percentages[category] || 0),
     0
   );
 
   if ($('planIncome')) {
-    $('planIncome').value = plan.income || '';
+    $('planIncome').value = plannedIncome > 0
+      ? plannedIncome.toFixed(2)
+      : '';
+
+    /*
+     * O campo é somente para leitura.
+     * Seu valor continua sendo atualizado pelo JavaScript.
+     */
+    $('planIncome').readOnly = true;
+
+    $('planIncome').setAttribute(
+      'title',
+      'Renda calculada automaticamente pelas receitas recebidas neste mês.'
+    );
   }
 
   if ($('planPercentTotal')) {
@@ -1224,12 +1253,14 @@ function renderPlanning() {
 
       const spent = monthRecords
         .filter(
-          i =>
-            i.type === 'out' &&
-            i.category === category &&
-            i.status === 'paid'
+          item =>
+            item.type === 'out' &&
+            item.category === category &&
+            item.status === 'paid'
         )
-        .reduce((s, i) => s + i.value, 0);
+        .reduce((total, item) => {
+          return total + Number(item.value || 0);
+        }, 0);
 
       const remaining = budget - spent;
 
@@ -1612,15 +1643,11 @@ $('saveBtn').onclick = async () => {
 /* PLANEJAMENTO */
 
 $('planSave').onclick = async () => {
-  const incomeRaw = $('planIncome').value;
-
-  const income = incomeRaw === ''
-    ? 0
-    : Number(incomeRaw);
-
-  if (!Number.isFinite(income) || income < 0) {
-    return alert('Informe uma renda planejada válida.');
-  }
+  /*
+   * A renda não é digitada manualmente.
+   * É calculada a partir das receitas recebidas no mês.
+   */
+  const income = getMonthlyReceivedIncome();
 
   const percentages = {};
   let total = 0;
