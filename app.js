@@ -1,6 +1,6 @@
 'use strict';
 
-/* Meu Controle Financeiro — versão local independente 12.5
+/* Meu Controle Financeiro — versão local independente 12.6
    IndexedDB + AES-GCM + PBKDF2. Sem Supabase e sem sincronização em nuvem. */
 
 const DB_NAME = 'mcf-db';
@@ -282,8 +282,15 @@ function render() {
 
 /* Planejamento financeiro */
 function getPlanIncome() {
-  const received = records.filter(i=>i.type==='in'&&i.status==='received'&&effectiveDate(i).slice(0,7)===currentMonth()).reduce((s,i)=>s+i.value,0);
-  return plan.updatedAt>0?plan.income:received;
+  // A renda planejada soma receitas recebidas e pendentes pela data de competência.
+  // Assim, marcar uma receita como recebida não a retira do planejamento do mês.
+  const month = currentMonth();
+  return records.reduce((total,item)=>{
+    const isIncome = item.type === 'in';
+    const isIncludedStatus = item.status === 'received' || item.status === 'pending';
+    const belongsToMonth = validDate(item.date) && item.date.slice(0,7) === month;
+    return isIncome && isIncludedStatus && belongsToMonth ? total + item.value : total;
+  },0);
 }
 function renderPlanning() {
   if (!$('planningList')) return;
@@ -539,25 +546,38 @@ function bindEvents() {
   $('type')?.addEventListener('change',()=>{if($('type').value==='in'){$('category').value='Salário';}else if($('category').value==='Salário'){$('category').value='Moradia';}});
   document.querySelectorAll('[data-tab]').forEach(button=>button.addEventListener('click',()=>showTab(button.dataset.tab)));
   $('planningList')?.addEventListener('input',handlePlanInput);
-  $('planIncome')?.addEventListener('input',()=>{
-    const income=Number($('planIncome').value||0);
-    $('planningList')?.querySelectorAll('.plan-row').forEach(row=>{
-      const percent=Number(row.querySelector('[data-plan-percent]')?.value||0);
-      const amount=income*percent/100;
-      const valueField=row.querySelector('[data-plan-value]');
-      const label=row.querySelector('[data-plan-budget]');
-      if(valueField)valueField.value=amount.toFixed(2);
-      if(label)label.textContent=money(amount);
-    });
-    updatePlanTotal();
-  });
   $('planSave')?.addEventListener('click',async()=>{
-    const incomeRaw=$('planIncome')?.value||'0'; const income=Number(incomeRaw); const percentages={}; let total=0;
-    if(!Number.isFinite(income)||income<0) return alert('Informe uma renda mensal válida.');
-    for(const category of CATEGORIES){const field=$('planningList')?.querySelector(`[data-plan-category="${CSS.escape(category)}"]`);const value=Number(field?.value||0);if(!Number.isFinite(value)||value<0||value>100)return alert(`Percentual inválido em ${category}.`);percentages[category]=Number(value.toFixed(2));total+=value;}
-    if(total>100.0001)return alert(`A soma das categorias é ${total.toLocaleString('pt-BR',{maximumFractionDigits:2})}%. O total não pode ultrapassar 100%.`);
-    const previous=plan; plan={income,percentages,updatedAt:Date.now()};
-    try{await persist();renderPlanning();setStatus('Planejamento financeiro salvo.');alert('Planejamento financeiro salvo.');}catch(error){plan=previous;renderPlanning();alert(`Não foi possível salvar o planejamento: ${error.message}`);}
+    const income = getPlanIncome();
+    const percentages = {};
+    let total = 0;
+
+    for (const category of CATEGORIES) {
+      const field = $('planningList')?.querySelector(`[data-plan-category="${CSS.escape(category)}"]`);
+      const raw = field?.value ?? '';
+      const value = raw.trim() === '' ? 0 : Number(raw);
+      if (!Number.isFinite(value) || value < 0 || value > 100) {
+        return alert(`Percentual inválido em ${category}. Informe um valor entre 0 e 100.`);
+      }
+      percentages[category] = Number(value.toFixed(2));
+      total += value;
+    }
+
+    if (total > 100.0001) {
+      return alert(`A soma das categorias é ${total.toLocaleString('pt-BR',{maximumFractionDigits:2})}%. O total não pode ultrapassar 100%.`);
+    }
+
+    const previous = plan;
+    plan = {income,percentages,updatedAt:Date.now()};
+    try {
+      await persist();
+      renderPlanning();
+      setStatus('Planejamento financeiro salvo.');
+      alert('Planejamento financeiro salvo.');
+    } catch (error) {
+      plan = previous;
+      renderPlanning();
+      alert(`Não foi possível salvar o planejamento: ${error.message}`);
+    }
   });
   $('goalSave')?.addEventListener('click',async()=>{
     const raw=$('goalPercent')?.value||''; const value=Number(raw);
