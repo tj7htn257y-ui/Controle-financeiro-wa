@@ -67,9 +67,9 @@
     <section id="planning" class="hidden">
       <div class="card">
         <h2>Planejamento financeiro</h2>
-        <p class="muted section-note">Informe sua renda mensal e distribua até 100% entre as categorias. Os valores serão calculados automaticamente.</p>
-        <label for="planIncome">Renda mensal planejada (R$)</label>
-        <input id="planIncome" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Ex.: 5000,00">
+        <p class="muted section-note">A renda é calculada automaticamente pela soma das receitas do mês, incluindo as recebidas e as que ainda estão pendentes. As porcentagens e os valores sugeridos são editáveis: adapte a distribuição à sua realidade.</p>
+        <label for="planIncome">Total de receitas do mês (R$)</label>
+        <input id="planIncome" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Aguardando lançamentos" readonly aria-readonly="true">
         <p id="planPercentTotal" class="muted">Total distribuído: 100%</p>
         <div id="planningList"></div>
         <button id="planSave" style="margin-top:14px">Salvar planejamento</button>
@@ -125,6 +125,6 @@
     </section>
     <footer>Meu Controle Financeiro · Uso pessoal · Dados locais criptografados</footer>
   </main>
-  <script src="./app.js?v=12.5"></script>
+  <script src="./app.js?v=12.6"></script>
 </body>
 </html>
