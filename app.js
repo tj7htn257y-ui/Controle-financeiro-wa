@@ -1,17 +1,18 @@
+
 'use strict';
 
 /*
- * Meu Controle Financeiro — versão 13.0
+ * Meu Controle Financeiro — versão 13.1
  * Supabase Auth + cofre criptografado + IndexedDB + sincronização Realtime.
  *
  * Compatibilidade do cofre:
- * - PBKDF2 / SHA-256 / 250.000 iterações
- * - AES-GCM 256 bits
- * - salt com 16 bytes
- * - payload { iv: number[], data: number[] }
+ * PBKDF2 / SHA-256 / 250.000 iterações
+ * AES-GCM 256 bits
+ * Salt com 16 bytes
+ * Payload { iv: number[], data: number[] }
  *
  * IMPORTANTE:
- * A senha do Supabase é também a senha usada para derivar a chave do cofre.
+ * A senha do Supabase também é usada para derivar a chave do cofre.
  * Nunca inserir service_role key neste arquivo.
  */
 
@@ -79,6 +80,24 @@ function setStatus(message){
   if($('syncInfo'))$('syncInfo').textContent=message;
 }
 function showMessage(message){if($('lockMsg'))$('lockMsg').textContent=message;}
+
+/* Mensagem correta conforme o resultado real do salvamento. */
+function persistenceFeedback(result,subject='Dados'){
+  if(!result?.localSaved){
+    return `${subject}: não foi possível confirmar o salvamento local.`;
+  }
+  if(result.cloudSynced){
+    return `${subject} salvo no aparelho e sincronizado com a nuvem.`;
+  }
+  if(result.error){
+    return `${subject} salvo neste aparelho, mas a nuvem não foi atualizada. Sincronização pendente: ${result.error}`;
+  }
+  if(result.syncPending){
+    return `${subject} salvo neste aparelho. Sem conexão: sincronização pendente.`;
+  }
+  return `${subject} salvo somente neste aparelho. Entre na conta para sincronizar.`;
+}
+
 function isByteArray(v,n){
   return Array.isArray(v)&&(n==null||v.length===n)&&
     v.every(x=>Number.isInteger(x)&&x>=0&&x<=255);
@@ -88,7 +107,7 @@ function effectiveDate(item){
   return validDate(item.settledAt)?item.settledAt:item.date;
 }
 
-/* Carrega a biblioteca oficial Supabase v2 sem exigir alteração no HTML. */
+/* Carrega a biblioteca oficial Supabase v2. */
 function loadSupabaseLibrary(){
   if(window.supabase?.createClient)return Promise.resolve();
   return new Promise((resolve,reject)=>{
@@ -243,14 +262,14 @@ function mergeVaults(local,remote){
   });
   const mergedRecords=[...byId.values()].sort((x,y)=>x.date.localeCompare(y.date));
   const goalSource=a.goalUpdatedAt>b.goalUpdatedAt?a:b;
-  const planSource=a.plan.updatedAt>b.plan.updatedAt?a.plan:b;
+  const planSource=a.plan.updatedAt>b.plan.updatedAt?a:b;
   return normalizeVault({
     records:mergedRecords,deletedIds:[...deleted].slice(-100000),
     goal:goalSource.goal,goalUpdatedAt:goalSource.goalUpdatedAt,plan:planSource.plan
   });
 }
 
-/* Supabase: só acessa a linha do usuário autenticado; RLS reforça o isolamento. */
+/* Supabase */
 async function cloudGet(){
   if(!currentUser)throw new Error('Nenhuma conta autenticada.');
   const {data,error}=await supabaseClient.from('financial_vaults')
@@ -300,25 +319,49 @@ async function cloudWrite(snapshot){
   applyVault(merged);
   await dbSetMany({data:encrypted});
 }
+
+/*
+ * Salvamento:
+ * 1. Grava primeiro no IndexedDB.
+ * 2. Tenta enviar ao Supabase quando há conta e internet.
+ * 3. Não informa sucesso na nuvem se o envio falhar.
+ * 4. Erros no armazenamento local continuam sendo propagados.
+ */
 async function saveLocalAndCloud(){
   if(!cryptoKey)throw new Error('Cofre bloqueado.');
   const snapshot=vaultSnapshot();
+
   const operation=writeQueue.catch(()=>{}).then(async()=>{
     const encrypted=await encryptData(snapshot,cryptoKey);
     await dbSetMany({data:encrypted});
+
+    const result={
+      localSaved:true,
+      cloudSynced:false,
+      syncPending:false,
+      error:null
+    };
+
     if(currentUser&&navigator.onLine&&!applyingRemote){
       try{
         await cloudWrite(snapshot);
-        setStatus('Salvo no aparelho e sincronizado com a nuvem.');
+        result.cloudSynced=true;
+        setStatus(persistenceFeedback(result));
       }catch(error){
-        setStatus(`Salvo neste aparelho, mas a nuvem não foi atualizada: ${error.message}`);
+        result.error=error?.message||'Falha desconhecida ao sincronizar.';
+        result.syncPending=true;
+        setStatus(persistenceFeedback(result));
       }
-    }else if(!currentUser){
-      setStatus('Salvo somente neste aparelho. Entre na conta para sincronizar.');
+    }else if(currentUser){
+      result.syncPending=true;
+      setStatus(persistenceFeedback(result));
     }else{
-      setStatus('Salvo neste aparelho. Sem conexão: sincronização pendente.');
+      setStatus(persistenceFeedback(result));
     }
+
+    return result;
   });
+
   writeQueue=operation;
   return operation;
 }
@@ -371,7 +414,6 @@ async function offlineLogin(){
   $('pass').value='';showMessage('');openApp();
   setStatus('Modo local: alterações ficam neste aparelho até entrar novamente na conta com internet.');
 }
-
 async function login(){
   const email=$('email')?.value.trim()||'';
   const password=$('pass')?.value||'';
@@ -429,15 +471,36 @@ async function finishLogin(){
   setStatus('Conta conectada. Cofre carregado e sincronizado.');
 }
 
-/* Realtime e sincronização manual */
+/* Realtime: observa criação e atualização do cofre. */
 async function subscribeRealtime(){
   if(!currentUser||!supabaseClient)return;
-  if(realtimeChannel){await supabaseClient.removeChannel(realtimeChannel);realtimeChannel=null;}
-  realtimeChannel=supabaseClient.channel(`financial-vault-${currentUser.id}`)
+  if(realtimeChannel){
+    await supabaseClient.removeChannel(realtimeChannel);
+    realtimeChannel=null;
+  }
+
+  const handleChange=()=>{
+    if(!syncInProgress){
+      syncFromCloud().catch(error=>{
+        setStatus(`Aviso de sincronização: ${error.message}`);
+      });
+    }
+  };
+
+  realtimeChannel=supabaseClient
+    .channel(`financial-vault-${currentUser.id}`)
     .on('postgres_changes',{
-      event:'UPDATE',schema:'public',table:'financial_vaults',
+      event:'INSERT',
+      schema:'public',
+      table:'financial_vaults',
       filter:`user_id=eq.${currentUser.id}`
-    },()=>{if(!syncInProgress)syncFromCloud().catch(e=>setStatus(`Aviso de sincronização: ${e.message}`));})
+    },handleChange)
+    .on('postgres_changes',{
+      event:'UPDATE',
+      schema:'public',
+      table:'financial_vaults',
+      filter:`user_id=eq.${currentUser.id}`
+    },handleChange)
     .subscribe();
 }
 async function syncFromCloud(){
@@ -448,8 +511,6 @@ async function syncFromCloud(){
     const cloud=await cloudGet();
     if(!cloud)throw new Error('Cofre não encontrado na nuvem.');
     const localMeta=await dbGet('meta');
-    /* A chave ativa não pode ser exportada; descriptografa com a chave já derivada
-       quando o salt remoto corresponde ao salt local. */
     let remoteData;
     if(localMeta&&JSON.stringify(localMeta.salt)===JSON.stringify(cloud.salt)){
       remoteData=normalizeVault(await decryptData(cloud.encrypted_data,cryptoKey));
@@ -592,8 +653,15 @@ async function saveRecord(){
   const settledAt=status==='pending'?null:(existing&&existing.status!=='pending'&&validDate(existing.settledAt)?existing.settledAt:today());
   const entry={id:existing?existing.id:randomId(),desc,value,type,category:$('category').value||'Outros',date,status,settledAt,updatedAt:Date.now()};
   records=existing?records.map(i=>i.id===existing.id?entry:i):[...records,entry];
-  try{await persist();resetEntryForm();if($('expenseMonth'))$('expenseMonth').value=date.slice(0,7);showTab('expenses');render();}
-  catch(e){records=old;alert(`Não foi possível salvar: ${e.message}`);}
+  try{
+    await persist();
+    resetEntryForm();
+    if($('expenseMonth'))$('expenseMonth').value=date.slice(0,7);
+    showTab('expenses');render();
+  }catch(e){
+    records=old;
+    alert(`Não foi possível salvar: ${e.message}`);
+  }
 }
 async function handleRecordAction(event){
   const button=event.target.closest('button[data-action]');if(!button)return;
@@ -603,13 +671,15 @@ async function handleRecordAction(event){
     if(!confirm(`Excluir "${item.desc}"? Esta ação não poderá ser desfeita.`))return;
     const old=records,oldDeleted=deletedIds;
     records=records.filter(i=>i.id!==id);deletedIds=[...new Set([...deletedIds,id])].slice(-100000);
-    try{await persist();render();}catch(e){records=old;deletedIds=oldDeleted;alert(`Não foi possível excluir: ${e.message}`);}
+    try{await persist();render();}
+    catch(e){records=old;deletedIds=oldDeleted;alert(`Não foi possível excluir: ${e.message}`);}
     return;
   }
   if(button.dataset.action==='toggle'){
     const old={...item};item.status=item.status==='pending'?(item.type==='in'?'received':'paid'):'pending';
     item.settledAt=item.status==='pending'?null:today();item.updatedAt=Date.now();
-    try{await persist();render();}catch(e){Object.assign(item,old);alert(`Não foi possível atualizar: ${e.message}`);}
+    try{await persist();render();}
+    catch(e){Object.assign(item,old);alert(`Não foi possível atualizar: ${e.message}`);}
   }
 }
 
@@ -658,43 +728,83 @@ async function importBackup(){
   if(!cryptoKey)return alert('Entre no aplicativo antes de restaurar.');
   if(!confirm('A restauração substituirá os dados atuais. Deseja continuar?'))return;
   try{
-    const raw=await file.text();if(encoder.encode(raw).length>MAX_BACKUP_BYTES)throw new Error('Arquivo muito grande.');
-    const imported=await decodeBackup(JSON.parse(raw),password),encrypted=await encryptData(imported,cryptoKey);
-    await dbSetMany({data:encrypted});applyVault(imported);
-    await persist();
-    $('backupFile').value='';$('backupPass').value='';render();
-    alert('Backup restaurado neste aparelho e enviado à nuvem quando conectado.');
-  }catch(e){alert(`Não foi possível restaurar: ${e.message}`);}
+    const raw=await file.text();
+    if(encoder.encode(raw).length>MAX_BACKUP_BYTES)throw new Error('Arquivo muito grande.');
+    const imported=await decodeBackup(JSON.parse(raw),password);
+    const encrypted=await encryptData(imported,cryptoKey);
+    await dbSetMany({data:encrypted});
+    applyVault(imported);
+    const result=await persist();
+    $('backupFile').value='';
+    $('backupPass').value='';
+    render();
+    alert(persistenceFeedback(result,'Backup restaurado'));
+  }catch(e){
+    alert(`Não foi possível restaurar: ${e.message}`);
+  }
 }
 
 /* Distribuição e meta */
 async function applySuggestedPlan(){
   const income=Number($('planIncome')?.value||0);
   if(!Number.isFinite(income)||income<=0)return alert('Informe uma renda mensal maior que zero.');
+  const old=plan;
   plan={income,percentages:{...DEFAULT_PERCENTAGES},updatedAt:Date.now()};
-  await persist();renderPlanning();alert('Distribuição sugerida aplicada e salva.');
+  try{
+    const result=await persist();
+    renderPlanning();
+    alert(persistenceFeedback(result,'Distribuição sugerida'));
+  }catch(error){
+    plan=old;
+    renderPlanning();
+    alert(`Não foi possível salvar a distribuição: ${error.message}`);
+  }
 }
 async function savePlan(){
-  const incomeRaw=$('planIncome')?.value??'',income=incomeRaw.trim()===''?getPlanIncome():Number(incomeRaw);
+  const incomeRaw=$('planIncome')?.value??'';
+  const income=incomeRaw.trim()===''?getPlanIncome():Number(incomeRaw);
   if(!Number.isFinite(income)||income<0)return alert('Informe uma renda mensal válida.');
-  const percentages={};let total=0;
-  for(const c of CATEGORIES){
-    const f=$('planningList')?.querySelector(`[data-plan-category="${CSS.escape(c)}"]`);
-    const n=Number(f?.value??0);
-    if(!Number.isFinite(n)||n<0||n>100)return alert(`Percentual inválido em ${c}.`);
-    percentages[c]=Number(n.toFixed(2));total+=n;
+
+  const percentages={};
+  let total=0;
+
+  for(const category of CATEGORIES){
+    const field=$('planningList')?.querySelector(`[data-plan-category="${CSS.escape(category)}"]`);
+    const value=Number(field?.value??0);
+    if(!Number.isFinite(value)||value<0||value>100)return alert(`Percentual inválido em ${category}.`);
+    percentages[category]=Number(value.toFixed(2));
+    total+=value;
   }
+
   if(total>100.0001)return alert('A soma das categorias não pode ultrapassar 100%.');
-  const old=plan;plan={income,percentages,updatedAt:Date.now()};
-  try{await persist();renderPlanning();alert('Planejamento financeiro salvo.');}
-  catch(e){plan=old;renderPlanning();alert(`Não foi possível salvar: ${e.message}`);}
+
+  const old=plan;
+  plan={income,percentages,updatedAt:Date.now()};
+
+  try{
+    const result=await persist();
+    renderPlanning();
+    alert(persistenceFeedback(result,'Planejamento financeiro'));
+  }catch(error){
+    plan=old;
+    renderPlanning();
+    alert(`Não foi possível salvar: ${error.message}`);
+  }
 }
 async function saveGoal(){
   const raw=$('goalPercent')?.value||'',value=Number(raw);
   if(raw.trim()===''||!Number.isFinite(value)||value<0||value>100)return alert('Informe um percentual entre 0 e 100.');
-  const old=goalPercent,oldTime=goalUpdatedAt;goalPercent=value;goalUpdatedAt=Date.now();
-  try{await persist();render();alert('Meta de economia salva.');}
-  catch(e){goalPercent=old;goalUpdatedAt=oldTime;render();alert(`Não foi possível salvar: ${e.message}`);}
+  const old=goalPercent,oldTime=goalUpdatedAt;
+  goalPercent=value;goalUpdatedAt=Date.now();
+  try{
+    const result=await persist();
+    render();
+    alert(persistenceFeedback(result,'Meta de economia'));
+  }catch(error){
+    goalPercent=old;goalUpdatedAt=oldTime;
+    render();
+    alert(`Não foi possível salvar: ${error.message}`);
+  }
 }
 
 /* Sessão */
