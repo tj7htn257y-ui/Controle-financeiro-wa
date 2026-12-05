@@ -1,10 +1,9 @@
 'use strict';
 
-/* Meu Controle Financeiro — Service Worker v12.6
-   Cache dos arquivos locais, atualização automática e fallback offline.
-   Não intercepta APIs externas nem requisições que não sejam GET. */
+/* Meu Controle Financeiro — Service Worker v13.0
+   Cache dos arquivos do app; não intercepta chamadas externas ao Supabase. */
 
-const CACHE_NAME = 'mcf-offline-v12-6';
+const CACHE_NAME = 'mcf-offline-v13-0';
 const SCOPE_URL = new URL(self.registration.scope);
 const SCOPE_PATH = SCOPE_URL.pathname;
 const CORE_FILES = ['./index.html','./app.js','./manifest.json'];
@@ -21,8 +20,8 @@ self.addEventListener('install',event=>{
       const url=new URL(path,SCOPE_URL).href;
       try{
         const response=await fetch(url,{cache:'no-store'});
-        if(response.ok&&response.type!=='opaque') await cache.put(url,response);
-      }catch(error){console.warn('[MCF] Ícone opcional indisponível:',path);}
+        if(response.ok&&response.type!=='opaque')await cache.put(url,response);
+      }catch(_){console.warn('[MCF] Ícone opcional indisponível:',path);}
     }
     await self.skipWaiting();
   })());
@@ -33,36 +32,38 @@ self.addEventListener('activate',event=>{
     const names=await caches.keys();
     await Promise.all(names.filter(name=>name.startsWith('mcf-offline-')&&name!==CACHE_NAME).map(name=>caches.delete(name)));
     await self.clients.claim();
-    console.info('[MCF] Service Worker v12.6 ativado.');
+    console.info('[MCF] Service Worker v13.0 ativado.');
   })());
 });
 
 function getAppPath(requestUrl){
   const url=new URL(requestUrl);
-  if(url.origin!==SCOPE_URL.origin||!url.pathname.startsWith(SCOPE_PATH)||!APP_PATHS.has(url.pathname)) return null;
+  if(url.origin!==SCOPE_URL.origin||!url.pathname.startsWith(SCOPE_PATH)||!APP_PATHS.has(url.pathname))return null;
   return url.pathname;
 }
 async function cacheResponse(url,response){
-  if(!response||!response.ok||response.type==='opaque') return;
+  if(!response||!response.ok||response.type==='opaque')return;
   try{const cache=await caches.open(CACHE_NAME);await cache.put(url,response.clone());}
-  catch(error){console.warn('[MCF] Não foi possível atualizar o cache:',error);}
+  catch(e){console.warn('[MCF] Falha ao atualizar cache:',e);}
 }
 async function offlineFallback(appPath,isNavigation){
   const cache=await caches.open(CACHE_NAME);
   if(appPath){const cached=await cache.match(new URL(appPath,SCOPE_URL).href);if(cached)return cached;}
   if(isNavigation){const home=await cache.match(INDEX_URL);if(home)return home;}
-  return new Response('Meu Controle Financeiro está indisponível. Conecte-se à internet e abra o aplicativo novamente.',{status:503,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}});
+  return new Response('Meu Controle Financeiro indisponível. Conecte-se à internet e abra o aplicativo novamente.',{
+    status:503,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}
+  });
 }
-
 self.addEventListener('fetch',event=>{
   const request=event.request;
-  if(request.method!=='GET') return;
+  if(request.method!=='GET')return;
   const url=new URL(request.url);
-  if(url.origin!==self.location.origin) return;
+  /* Chamadas ao Supabase e ao CDN passam direto, sem cache do Service Worker. */
+  if(url.origin!==self.location.origin)return;
   const isNavigation=request.mode==='navigate';
-  if(isNavigation&&!url.pathname.startsWith(SCOPE_PATH)) return;
+  if(isNavigation&&!url.pathname.startsWith(SCOPE_PATH))return;
   const appPath=getAppPath(request.url);
-  if(!isNavigation&&!appPath) return;
+  if(!isNavigation&&!appPath)return;
   event.respondWith((async()=>{
     try{
       const response=await fetch(request,{cache:'no-store'});
@@ -72,6 +73,6 @@ self.addEventListener('fetch',event=>{
         return response;
       }
       return offlineFallback(appPath,isNavigation);
-    }catch(error){return offlineFallback(appPath,isNavigation);}
+    }catch(_){return offlineFallback(appPath,isNavigation);}
   })());
 });
