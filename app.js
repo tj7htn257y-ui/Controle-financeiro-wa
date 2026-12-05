@@ -300,8 +300,10 @@ async function cloudUpdate(salt,encrypted){
 }
 async function cloudWrite(snapshot,options={}){
   if(!currentUser)throw new Error('Entre na conta antes de sincronizar.');
-  const salt=await dbGet('meta').then(m=>m?.salt);
+  const localMeta=await dbGet('meta');
+  const salt=localMeta?.salt;
   if(!isByteArray(salt,16))throw new Error('Salt local inválido.');
+  if(localMeta?.ownerId&&localMeta.ownerId!==currentUser.id)throw new Error('O cofre local pertence a outra conta. Sincronização bloqueada para proteger seus dados.');
   const existing=await cloudGet();
   if(!existing){
     const encrypted=await encryptData(snapshot,cryptoKey);
@@ -377,10 +379,33 @@ async function persist(options={}){return saveLocalAndCloud(options);}
 
 async function localVaultInfo(){
   const meta=await dbGet('meta'),blob=await dbGet('data');
-  return {meta,blob,hasAnyData:Boolean(meta||blob),exists:Boolean(meta&&isByteArray(meta.salt,16)&&blob)};
+  return {
+    meta,blob,
+    ownerId:typeof meta?.ownerId==='string'&&meta.ownerId?meta.ownerId:null,
+    hasAnyData:Boolean(meta||blob),
+    exists:Boolean(meta&&isByteArray(meta.salt,16)&&blob)
+  };
 }
-async function saveLocalVault(salt,encrypted){
-  await dbSetMany({meta:{salt},data:encrypted});
+
+/*
+ * O IndexedDB deste PWA é compartilhado pelo mesmo navegador. Sem esta
+ * verificação, entrar com outra conta poderia mesclar dados financeiros
+ * locais do usuário anterior com o cofre da nova conta.
+ */
+function verifyLocalVaultOwner(local,userId){
+  if(!local?.exists)return;
+  if(local.ownerId&&local.ownerId!==userId){
+    throw new Error('Este aparelho contém um cofre vinculado a outra conta. Saia e entre com a conta original ou exporte um backup antes de trocar de conta. Os dados locais foram preservados.');
+  }
+  if(!local.ownerId){
+    const accepted=confirm(`Foi encontrado um cofre local antigo sem identificação de conta.\n\nVocê confirma que estes dados pertencem à conta que está acessando agora? Se não tiver certeza, cancele para evitar misturar dados de pessoas diferentes.`);
+    if(!accepted)throw new Error('Acesso cancelado para proteger os dados locais.');
+  }
+}
+async function saveLocalVault(salt,encrypted,ownerId=currentUser?.id||null){
+  const meta={salt};
+  if(ownerId)meta.ownerId=ownerId;
+  await dbSetMany({meta,data:encrypted});
 }
 
 /* Login / cadastro / migração */
@@ -407,8 +432,15 @@ async function createAccount(){
     return;
   }
   currentUser=data.user;
-  await initializeCloudVault(password,localData,local);
-  await finishLogin();
+  try{
+    verifyLocalVaultOwner(local,currentUser?.id);
+    await initializeCloudVault(password,localData,local);
+    await finishLogin();
+  }catch(error){
+    currentUser=null;cryptoKey=null;
+    try{await supabaseClient.auth.signOut();}catch(_){}
+    throw error;
+  }
 }
 async function offlineLogin(){
   const password=$('pass')?.value||'';
@@ -439,17 +471,24 @@ async function login(){
   await initSupabase();
   const {data,error}=await supabaseClient.auth.signInWithPassword({email,password});
   if(error)throw error;
-  currentUser=data.user;
   const local=await localVaultInfo();
-  if(!local.exists&&local.hasAnyData)throw new Error('O cofre local está incompleto. Não vou sobrescrever os dados existentes. Faça um backup ou verifique o armazenamento antes de continuar.');
-  let localData=null;
-  if(local.exists){
-    const localKey=await deriveKey(password,local.meta.salt);
-    try{localData=normalizeVault(await decryptData(local.blob,localKey));}
-    catch(_){throw new Error('A senha não abriu o cofre local deste aparelho. Seus dados locais não foram apagados.');}
+  currentUser=data.user;
+  try{
+    if(!local.exists&&local.hasAnyData)throw new Error('O cofre local está incompleto. Não vou sobrescrever os dados existentes. Faça um backup ou verifique o armazenamento antes de continuar.');
+    verifyLocalVaultOwner(local,currentUser?.id);
+    let localData=null;
+    if(local.exists){
+      const localKey=await deriveKey(password,local.meta.salt);
+      try{localData=normalizeVault(await decryptData(local.blob,localKey));}
+      catch(_){throw new Error('A senha não abriu o cofre local deste aparelho. Seus dados locais não foram apagados.');}
+    }
+    await initializeCloudVault(password,localData,local);
+    await finishLogin();
+  }catch(error){
+    currentUser=null;cryptoKey=null;
+    try{await supabaseClient.auth.signOut();}catch(_){}
+    throw error;
   }
-  await initializeCloudVault(password,localData,local);
-  await finishLogin();
 }
 async function initializeCloudVault(password,localData,localInfo){
   const cloud=await cloudGet();
@@ -830,14 +869,18 @@ async function saveGoal(){
 async function logout(){
   if(!confirm('Deseja sair e bloquear o aplicativo?'))return;
   try{await writeQueue;}catch(_){}
-  if(realtimeChannel&&supabaseClient){await supabaseClient.removeChannel(realtimeChannel);realtimeChannel=null;}
-  if(supabaseClient)await supabaseClient.auth.signOut();
+  let signOutError=null;
+  try{
+    if(realtimeChannel&&supabaseClient){await supabaseClient.removeChannel(realtimeChannel);realtimeChannel=null;}
+    if(supabaseClient){const {error}=await supabaseClient.auth.signOut();if(error)signOutError=error;}
+  }catch(error){signOutError=error;}
+  /* Bloqueia e limpa a memória mesmo se o servidor estiver indisponível. */
   currentUser=null;cryptoKey=null;records=[];deletedIds=[];goalPercent=15;goalUpdatedAt=0;
   plan={income:0,percentages:{...DEFAULT_PERCENTAGES},updatedAt:0};editingId=null;remoteRevision=0;
   $('app')?.classList.add('hidden');$('lock')?.classList.remove('hidden');
   if($('pass'))$('pass').value='';
-  showMessage('Sessão encerrada. Os dados permanecem criptografados no aparelho e na nuvem.');
-  setStatus('Aplicativo bloqueado.');
+  showMessage(signOutError?'Aplicativo bloqueado neste aparelho. Não foi possível encerrar a sessão remota; confira a conexão antes de usar novamente.':'Sessão encerrada. Os dados permanecem criptografados no aparelho e na nuvem.');
+  setStatus(signOutError?'Aplicativo bloqueado localmente; encerramento remoto pendente.':'Aplicativo bloqueado.');
 }
 
 /* Eventos */
