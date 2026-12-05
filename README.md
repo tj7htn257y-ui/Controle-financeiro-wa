@@ -53,4 +53,3 @@ Bateria de testes antes do uso definitivo
 7.	Exportar backup, confirmar o arquivo em Arquivos e restaurá-lo.
 8.	Bloquear, fechar e reabrir o Safari; confirmar que os dados permanecem.
 9.	Abrir o aplicativo sem internet após o primeiro carregamento online.
-10.
