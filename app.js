@@ -1,8 +1,7 @@
-
 'use strict';
 
 /*
- * Meu Controle Financeiro — versão 13.1
+ * Meu Controle Financeiro — versão 13.2
  * Supabase Auth + cofre criptografado + IndexedDB + sincronização Realtime.
  *
  * Compatibilidade do cofre:
@@ -299,7 +298,7 @@ async function cloudUpdate(salt,encrypted){
   }
   throw new Error('Outro aparelho está atualizando os dados. Toque em Sincronizar agora e tente novamente.');
 }
-async function cloudWrite(snapshot){
+async function cloudWrite(snapshot,options={}){
   if(!currentUser)throw new Error('Entre na conta antes de sincronizar.');
   const salt=await dbGet('meta').then(m=>m?.salt);
   if(!isByteArray(salt,16))throw new Error('Salt local inválido.');
@@ -312,6 +311,14 @@ async function cloudWrite(snapshot){
   if(JSON.stringify(existing.salt)!==JSON.stringify(salt))
     throw new Error('A chave criptográfica da nuvem é diferente. Saia e entre novamente para revalidar a senha.');
   remoteRevision=Number(existing.revision||1);
+  if(options.replaceCloud){
+    const replacement=normalizeVault(snapshot);
+    const encrypted=await encryptData(replacement,cryptoKey);
+    await cloudUpdate(salt,encrypted);
+    applyVault(replacement);
+    await dbSetMany({data:encrypted});
+    return;
+  }
   const remoteData=normalizeVault(await decryptData(existing.encrypted_data,cryptoKey));
   const merged=mergeVaults(snapshot,remoteData);
   const encrypted=await encryptData(merged,cryptoKey);
@@ -327,11 +334,12 @@ async function cloudWrite(snapshot){
  * 3. Não informa sucesso na nuvem se o envio falhar.
  * 4. Erros no armazenamento local continuam sendo propagados.
  */
-async function saveLocalAndCloud(){
+async function saveLocalAndCloud(options={}){
   if(!cryptoKey)throw new Error('Cofre bloqueado.');
-  const snapshot=vaultSnapshot();
 
   const operation=writeQueue.catch(()=>{}).then(async()=>{
+    /* Captura o estado somente quando esta gravação chega à vez na fila. */
+    const snapshot=vaultSnapshot();
     const encrypted=await encryptData(snapshot,cryptoKey);
     await dbSetMany({data:encrypted});
 
@@ -344,7 +352,7 @@ async function saveLocalAndCloud(){
 
     if(currentUser&&navigator.onLine&&!applyingRemote){
       try{
-        await cloudWrite(snapshot);
+        await cloudWrite(snapshot,{replaceCloud:Boolean(options.replaceCloud)});
         result.cloudSynced=true;
         setStatus(persistenceFeedback(result));
       }catch(error){
@@ -365,11 +373,11 @@ async function saveLocalAndCloud(){
   writeQueue=operation;
   return operation;
 }
-async function persist(){return saveLocalAndCloud();}
+async function persist(options={}){return saveLocalAndCloud(options);}
 
 async function localVaultInfo(){
   const meta=await dbGet('meta'),blob=await dbGet('data');
-  return {meta,blob,exists:Boolean(meta&&isByteArray(meta.salt,16)&&blob)};
+  return {meta,blob,hasAnyData:Boolean(meta||blob),exists:Boolean(meta&&isByteArray(meta.salt,16)&&blob)};
 }
 async function saveLocalVault(salt,encrypted){
   await dbSetMany({meta:{salt},data:encrypted});
@@ -384,6 +392,7 @@ async function createAccount(){
   await initSupabase();
 
   const local=await localVaultInfo();
+  if(!local.exists&&local.hasAnyData)throw new Error('O cofre local está incompleto. Não vou sobrescrever os dados existentes. Faça um backup ou verifique o armazenamento antes de continuar.');
   let localData=null;
   if(local.exists){
     const localKey=await deriveKey(password,local.meta.salt);
@@ -405,14 +414,23 @@ async function offlineLogin(){
   const password=$('pass')?.value||'';
   if(!password)throw new Error('Digite a senha do cofre local.');
   const local=await localVaultInfo();
-  if(!local.exists)throw new Error('Não existe cofre local neste aparelho. Conecte-se à internet e entre pela conta.');
-  const key=await deriveKey(password,local.meta.salt);
-  let decoded;
-  try{decoded=normalizeVault(await decryptData(local.blob,key));}
-  catch(_){throw new Error('Senha incorreta ou cofre local danificado.');}
+  if(!local.exists&&local.hasAnyData)throw new Error('O cofre local está incompleto. Não vou sobrescrever os dados existentes.');
+  let key,decoded;
+  if(local.exists){
+    key=await deriveKey(password,local.meta.salt);
+    try{decoded=normalizeVault(await decryptData(local.blob,key));}
+    catch(_){throw new Error('Senha incorreta ou cofre local danificado.');}
+  }else{
+    if(password.length<8)throw new Error('Para criar um novo cofre, use uma senha com pelo menos 8 caracteres.');
+    const salt=Array.from(crypto.getRandomValues(new Uint8Array(16)));
+    key=await deriveKey(password,salt);
+    decoded=normalizeVault({records:[],deletedIds:[],goal:15,goalUpdatedAt:Date.now(),plan:{}});
+    const encrypted=await encryptData(decoded,key);
+    await saveLocalVault(salt,encrypted);
+  }
   currentUser=null;cryptoKey=key;applyVault(decoded);
   $('pass').value='';showMessage('');openApp();
-  setStatus('Modo local: alterações ficam neste aparelho até entrar novamente na conta com internet.');
+  setStatus(local.exists?'Modo local: alterações ficam neste aparelho até entrar novamente na conta com internet.':'Cofre local criado e protegido por senha. Os dados ficam somente neste aparelho até você entrar em uma conta.');
 }
 async function login(){
   const email=$('email')?.value.trim()||'';
@@ -423,6 +441,7 @@ async function login(){
   if(error)throw error;
   currentUser=data.user;
   const local=await localVaultInfo();
+  if(!local.exists&&local.hasAnyData)throw new Error('O cofre local está incompleto. Não vou sobrescrever os dados existentes. Faça um backup ou verifique o armazenamento antes de continuar.');
   let localData=null;
   if(local.exists){
     const localKey=await deriveKey(password,local.meta.salt);
@@ -734,7 +753,7 @@ async function importBackup(){
     const encrypted=await encryptData(imported,cryptoKey);
     await dbSetMany({data:encrypted});
     applyVault(imported);
-    const result=await persist();
+    const result=await persist({replaceCloud:true});
     $('backupFile').value='';
     $('backupPass').value='';
     render();
