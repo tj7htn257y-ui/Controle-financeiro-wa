@@ -150,7 +150,7 @@
 
     nav {
       display:grid;
-      grid-template-columns:repeat(5,minmax(0,1fr));
+      grid-template-columns:repeat(6,minmax(0,1fr));
       gap:6px;
       position:sticky;
       top:0;
@@ -315,8 +315,6 @@
     .top-actions {
       display:flex;
       justify-content:flex-end;
-      flex-wrap:wrap;
-      gap:8px;
       margin-top:12px;
     }
 
@@ -324,7 +322,6 @@
       width:auto;
       min-width:105px;
       padding:9px 14px;
-      flex:1 1 150px;
     }
 
     .section-note {
@@ -423,9 +420,6 @@
       </div>
 
       <div class="top-actions">
-        <button id="homeSyncBtn">
-          Entrar e sincronizar com a nuvem
-        </button>
         <button id="homeLogoutBtn" class="danger">
           Sair da conta
         </button>
@@ -440,6 +434,7 @@
       <button data-tab="expenses" class="secondary">Gastos</button>
 
       <button data-tab="add" class="secondary">Lançar</button>
+      <button data-tab="investments" class="secondary">Investir</button>
 
       <button data-tab="settings" class="secondary">Ajustes</button>
     </nav>
@@ -662,18 +657,44 @@
 
     </section>
 
+    <section id="investments" class="hidden">
+      <div class="card">
+        <h2>Minha carteira de investimentos</h2>
+        <div class="stats">
+          <div class="stat"><span class="muted">Capital atual</span><strong id="investmentTotal">R$ 0,00</strong></div>
+          <div class="stat"><span class="muted">Rendimento bruto</span><strong id="investmentGross" class="amount in">R$ 0,00</strong></div>
+          <div class="stat"><span class="muted">IR estimado</span><strong id="investmentTax">R$ 0,00</strong></div>
+          <div class="stat"><span class="muted">Saldo líquido</span><strong id="investmentNet">R$ 0,00</strong></div>
+        </div>
+        <p class="muted">Estimativas informativas. O resultado real pode variar conforme regras do produto, taxas, datas de crédito, carência, mercado e tributação do título.</p>
+      </div>
+      <div class="card">
+        <h2 id="investmentFormTitle">Novo investimento</h2>
+        <label for="investmentName">Nome da aplicação</label><input id="investmentName" maxlength="120" placeholder="Ex.: CDB Banco X">
+        <div class="formgrid"><div><label for="investmentAmount">Valor aplicado (R$)</label><input id="investmentAmount" type="number" min="0.01" step="0.01" inputmode="decimal"></div><div><label for="investmentDate">Data da aplicação</label><input id="investmentDate" type="date"></div></div>
+        <label for="investmentType">Tipo de investimento</label><select id="investmentType"><option value="cdb">CDB</option><option value="lci">LCI</option><option value="lca">LCA</option><option value="tesouro">Tesouro Direto</option><option value="poupanca">Poupança</option><option value="outro">Outro</option></select>
+        <label for="investmentMode">Forma de rendimento</label><select id="investmentMode"><option value="cdi">Percentual do CDI</option><option value="fixed">Taxa fixa informada</option></select>
+        <label id="investmentRateLabel" for="investmentRate">Percentual do CDI (%)</label><input id="investmentRate" type="number" min="0" step="0.01" value="100" inputmode="decimal">
+        <div id="investmentPeriodWrap" class="hidden"><label for="investmentPeriod">Periodicidade da taxa</label><select id="investmentPeriod"><option value="daily">Diária</option><option value="monthly">Mensal</option><option value="annual" selected>Anual</option></select></div>
+        <label for="investmentMaturity">Vencimento (opcional)</label><input id="investmentMaturity" type="date">
+        <button id="investmentSave" style="margin-top:14px">Cadastrar investimento</button><button id="investmentReset" class="secondary" style="margin-top:8px">Limpar formulário</button>
+      </div>
+      <div class="card"><h2>Investimentos cadastrados</h2><div id="investmentList"></div></div>
+      <div class="card"><h2>Rendimento mensal</h2><label for="investmentReportMonth">Selecionar mês</label><input id="investmentReportMonth" type="month"><div id="investmentReport"></div><p class="muted">O rendimento mensal é uma estimativa por diferença de saldo no período, não representa necessariamente juros creditados ou disponíveis para saque.</p></div>
+    </section>
+
     <section id="settings" class="hidden">
 
       <div class="card">
 
-        <h2>Sincronização com a nuvem</h2>
+        <h2>Sincronização</h2>
 
         <p class="muted" id="syncInfo">
-          Entre na sua conta para enviar e recuperar os dados pelo Supabase.
+          Esta versão funciona localmente.
         </p>
 
         <button id="syncBtn">
-          Entrar e sincronizar com a nuvem
+          Sincronizar agora
         </button>
 
       </div>
@@ -730,7 +751,7 @@
     </section>
 
     <footer>
-      Meu Controle Financeiro · Dados criptografados no aparelho e, quando conectado, na nuvem
+      Meu Controle Financeiro · Uso pessoal · Dados locais criptografados
     </footer>
 
   </main>
