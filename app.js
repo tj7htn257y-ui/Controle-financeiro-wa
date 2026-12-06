@@ -42,6 +42,7 @@ let currentUser = null;
 let realtimeChannel = null;
 let cryptoKey = null;
 let records = [];
+let investments = [];
 let deletedIds = [];
 let goalPercent = 15;
 let goalUpdatedAt = 0;
@@ -234,38 +235,39 @@ function normalizePlan(source){
   const income=Number(source.income||0),updatedAt=Number(source.updatedAt||0);
   return {income:Number.isFinite(income)&&income>=0?income:0,percentages,updatedAt:Number.isFinite(updatedAt)&&updatedAt>=0?updatedAt:0};
 }
+function normalizeInvestments(list){
+  if(!Array.isArray(list)||list.length>10000)throw new Error('Lista de investimentos inválida.');
+  const ids=new Set();
+  return list.map(item=>{
+    if(!item||typeof item!=='object'||Array.isArray(item))throw new Error('Investimento inválido.');
+    const id=String(item.id||randomId()),name=String(item.name||'').trim();
+    const amount=Number(item.amount),rate=Number(item.rate),date=String(item.date||'');
+    const type=String(item.type||'cdb'),mode=String(item.mode||'fixed'),period=String(item.period||'annual');
+    if(!id||ids.has(id)||!name||name.length>120||!Number.isFinite(amount)||amount<=0||!validDate(date)||!Number.isFinite(rate)||rate<0||rate>10000)throw new Error('Há um investimento com dados inválidos.');
+    if(!['cdb','lci','lca','tesouro','poupanca','outro'].includes(type)||!['fixed','cdi'].includes(mode)||!['daily','monthly','annual'].includes(period))throw new Error('Tipo ou periodicidade de investimento inválido.');
+    const maturity=item.maturity&&validDate(item.maturity)?item.maturity:null;
+    const movements=Array.isArray(item.movements)?item.movements.map(m=>{
+      const mid=String(m.id||randomId()),kind=String(m.kind||''),value=Number(m.value),md=String(m.date||'');
+      if(!['deposit','withdrawal'].includes(kind)||!Number.isFinite(value)||value<=0||!validDate(md))throw new Error('Movimentação de investimento inválida.');
+      return {id:mid,kind,value,date:md,note:String(m.note||'').slice(0,200)};
+    }):[];
+    ids.add(id);
+    return {id,name,amount,type,mode,rate,period,date,maturity,active:item.active!==false,movements,updatedAt:Number(item.updatedAt||Date.now())};
+  });
+}
 function normalizeVault(data){
   if(!data||typeof data!=='object'||Array.isArray(data))throw new Error('Conteúdo do cofre inválido.');
   const goal=Number(data.goal??15),goalUpdatedAt=Number(data.goalUpdatedAt||0);
-  if(!Number.isFinite(goal)||goal<0||goal>100||!Number.isFinite(goalUpdatedAt)||goalUpdatedAt<0)
-    throw new Error('Meta de economia inválida.');
-  return {
-    records:normalizeRecords(data.records||[]),
-    deletedIds:Array.isArray(data.deletedIds)?[...new Set(data.deletedIds.map(String).filter(x=>x&&x.length<=100))].slice(-100000):[],
-    goal,goalUpdatedAt,plan:normalizePlan(data.plan)
-  };
+  if(!Number.isFinite(goal)||goal<0||goal>100||!Number.isFinite(goalUpdatedAt)||goalUpdatedAt<0)throw new Error('Meta de economia inválida.');
+  return {records:normalizeRecords(data.records||[]),investments:normalizeInvestments(data.investments||[]),deletedIds:Array.isArray(data.deletedIds)?[...new Set(data.deletedIds.map(String).filter(x=>x&&x.length<=100))].slice(-100000):[],goal,goalUpdatedAt,plan:normalizePlan(data.plan)};
 }
-function vaultSnapshot(){return normalizeVault({records,deletedIds,goal:goalPercent,goalUpdatedAt,plan});}
-function applyVault(data){
-  const v=normalizeVault(data);
-  records=v.records;deletedIds=v.deletedIds;goalPercent=v.goal;goalUpdatedAt=v.goalUpdatedAt;plan=v.plan;
-}
+function vaultSnapshot(){return normalizeVault({records,investments,deletedIds,goal:goalPercent,goalUpdatedAt,plan});}
+function applyVault(data){const v=normalizeVault(data);records=v.records;investments=v.investments;deletedIds=v.deletedIds;goalPercent=v.goal;goalUpdatedAt=v.goalUpdatedAt;plan=v.plan;}
 function mergeVaults(local,remote){
-  const a=normalizeVault(local),b=normalizeVault(remote);
-  const deleted=new Set([...a.deletedIds,...b.deletedIds]);
-  const byId=new Map();
-  [...a.records,...b.records].forEach(item=>{
-    if(deleted.has(item.id))return;
-    const old=byId.get(item.id);
-    if(!old||Number(item.updatedAt||0)>=Number(old.updatedAt||0))byId.set(item.id,item);
-  });
-  const mergedRecords=[...byId.values()].sort((x,y)=>x.date.localeCompare(y.date));
-  const goalSource=a.goalUpdatedAt>b.goalUpdatedAt?a:b;
-  const planSource=a.plan.updatedAt>b.plan.updatedAt?a:b;
-  return normalizeVault({
-    records:mergedRecords,deletedIds:[...deleted].slice(-100000),
-    goal:goalSource.goal,goalUpdatedAt:goalSource.goalUpdatedAt,plan:planSource.plan
-  });
+  const a=normalizeVault(local),b=normalizeVault(remote),deleted=new Set([...a.deletedIds,...b.deletedIds]);
+  const mergeList=(left,right)=>{const map=new Map();[...left,...right].forEach(item=>{if(deleted.has(item.id))return;const old=map.get(item.id);if(!old||Number(item.updatedAt||0)>=Number(old.updatedAt||0))map.set(item.id,item);});return [...map.values()];};
+  const goalSource=a.goalUpdatedAt>b.goalUpdatedAt?a:b,planSource=a.plan.updatedAt>b.plan.updatedAt?a:b;
+  return normalizeVault({records:mergeList(a.records,b.records).sort((x,y)=>x.date.localeCompare(y.date)),investments:mergeList(a.investments,b.investments),deletedIds:[...deleted].slice(-100000),goal:goalSource.goal,goalUpdatedAt:goalSource.goalUpdatedAt,plan:planSource.plan});
 }
 
 /* Supabase */
@@ -592,49 +594,27 @@ async function syncFromCloud(){
 async function syncNow(){
   if(!currentUser)throw new Error('Entre na sua conta para sincronizar.');
   if(!navigator.onLine)throw new Error('O aparelho está sem conexão com a internet.');
-  if(syncInProgress){setStatus('Sincronização já está em andamento.');return;}
-  setStatus('Sincronizando dados com o Supabase...');
   await syncFromCloud();
-  setStatus('Sincronização concluída. Seus dados estão atualizados na nuvem.');
-}
-
-/* Abre a tela de autenticação sem apagar o cofre local. Ao entrar,
-   initializeCloudVault mescla os dados locais com os dados da conta. */
-function requestCloudSync(){
-  if(currentUser){
-    syncNow().catch(error=>{
-      setStatus(`Falha na sincronização: ${error.message}`);
-      alert(`Não foi possível sincronizar: ${error.message}`);
-    });
-    return;
-  }
-  $('app')?.classList.add('hidden');
-  $('lock')?.classList.remove('hidden');
-  showMessage('Para enviar seus dados à nuvem, entre com o e-mail e a senha da sua conta. O cofre deste aparelho será preservado e mesclado com a nuvem.');
-  setStatus('Aguardando autenticação para sincronizar.');
-  if($('email')&&!$('email').value&&currentUser?.email)$('email').value=currentUser.email;
-  $('email')?.focus();
 }
 
 /* UI: navegação e relatórios */
 function openApp(){
   $('lock')?.classList.add('hidden');$('app')?.classList.remove('hidden');
-  if($('cloudLabel'))$('cloudLabel').textContent=currentUser
-    ?`Conta conectada: ${currentUser.email||'Supabase'}`
-    :'Modo local · dados ainda não enviados à nuvem';
-  if($('homeSyncBtn'))$('homeSyncBtn').textContent=currentUser?'Sincronizar agora':'Entrar e sincronizar com a nuvem';
-  if(!currentUser)setStatus('Modo local: os dados estão somente neste aparelho. Entre na conta para sincronizar.');
+  if($('cloudLabel'))$('cloudLabel').textContent=currentUser?'Conta protegida · Supabase conectado':'Modo local · alterações neste aparelho';
   if($('date'))$('date').value=today();
   if($('expenseMonth'))$('expenseMonth').value=currentMonth();
+  if($('investmentReportMonth'))$('investmentReportMonth').value=currentMonth();
   render();
 }
 function showTab(tab){
-  const allowed=['home','planning','expenses','add','settings'];
+  const allowed=['home','planning','expenses','add','investments','settings'];
   if(!allowed.includes(tab))return;
   allowed.forEach(n=>$(n)?.classList.toggle('hidden',n!==tab));
   document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));
   if(tab==='planning')renderPlanning();
   if(tab==='expenses')renderExpenses();
+  if(tab==='investments')renderInvestments();
+  if(tab==='investments')renderInvestments();
 }
 window.showTab=showTab;
 function statusLabel(i){return i.type==='in'?(i.status==='received'?'Recebido':'A receber'):(i.status==='paid'?'Pago':'A pagar');}
@@ -662,7 +642,7 @@ function render(){
   if($('goalPercent'))$('goalPercent').value=goalPercent;
   const sorted=[...list].sort((a,b)=>effectiveDate(b).localeCompare(effectiveDate(a)));
   $('transactions').innerHTML=sorted.length?sorted.slice(0,8).map(i=>recordHTML(i,false)).join(''):'<p class="muted">Nenhum lançamento neste mês.</p>';
-  renderPlanning();renderExpenses();
+  renderPlanning();renderExpenses();renderInvestments();
 }
 function getPlanIncome(){
   return records.filter(i=>i.type==='in'&&(i.status==='received'||i.status==='pending')&&i.date.slice(0,7)===currentMonth()).reduce((s,i)=>s+i.value,0);
@@ -765,6 +745,81 @@ async function handleRecordAction(event){
     catch(e){Object.assign(item,old);alert(`Não foi possível atualizar: ${e.message}`);}
   }
 }
+
+/* Investimentos — carteira, aportes, resgates e rendimentos estimados. */
+let editingInvestmentId=null;
+let investmentRatesCache={};
+function investmentDeposits(item){return [{kind:'deposit',value:item.amount,date:item.date},...(item.movements||[]).filter(m=>m.kind==='deposit')].sort((a,b)=>a.date.localeCompare(b.date));}
+function investmentWithdrawals(item){return (item.movements||[]).filter(m=>m.kind==='withdrawal').sort((a,b)=>a.date.localeCompare(b.date));}
+function investmentPrincipal(item){return investmentDeposits(item).reduce((s,m)=>s+m.value,0)-investmentWithdrawals(item).reduce((s,m)=>s+m.value,0);}
+function investmentDays(a,b){return Math.max(0,Math.floor((new Date(`${b}T12:00:00Z`)-new Date(`${a}T12:00:00Z`))/86400000));}
+function irRate(days){return days<=180?0.225:days<=360?0.20:days<=720?0.175:0.15;}
+async function loadInvestmentCDI(){
+  const start=investments.filter(x=>x.mode==='cdi').map(x=>x.date).sort()[0];
+  if(!start||investmentRatesCache.loadedFor===start)return;
+  const [y,m,d]=start.split('-');const [ey,em,ed]=today().split('-');
+  const url=`https://api.bcb.gov.br/dados/serie/bcdata.sgs.12/dados?formato=json&dataInicial=${d}/${m}/${y}&dataFinal=${ed}/${em}/${ey}`;
+  try{const response=await fetch(url,{cache:'no-store'});if(!response.ok)throw new Error('Consulta CDI indisponível');const data=await response.json();let latest=null;for(const row of data){const [rd,rm,ry]=row.data.split('/');const key=`${ry}-${rm}-${rd}`;const rate=Number(String(row.valor).replace(',','.'));if(Number.isFinite(rate)){investmentRatesCache[key]=rate;latest=rate;}}if(latest!==null)investmentRatesCache.latest=latest;investmentRatesCache.loadedFor=start;}catch(error){investmentRatesCache.loadedFor=start;console.warn('[MCF] Não foi possível atualizar a série CDI do Banco Central:',error);}
+}
+function investmentLotsAtDate(item,asOf=today()){
+  const events=[...investmentDeposits(item).map(x=>({...x,kind:'deposit'})),...investmentWithdrawals(item).map(x=>({...x,kind:'withdrawal'}))].filter(x=>x.date<=asOf).sort((a,b)=>a.date.localeCompare(b.date));
+  const lots=[];let cursor=0,realizedTax=0;const days=investmentDays(item.date,asOf);
+  for(let day=0;day<=days;day++){
+    const dt=new Date(`${item.date}T12:00:00Z`);dt.setUTCDate(dt.getUTCDate()+day);const key=dt.toISOString().slice(0,10);
+    while(cursor<events.length&&events[cursor].date===key){const e=events[cursor++];if(e.kind==='deposit')lots.push({principal:e.value,value:e.value,date:e.date});else{let remaining=e.value;for(const lot of lots){if(remaining<=0)break;const take=Math.min(lot.value,remaining),ratio=lot.value>0?take/lot.value:0,principalTaken=lot.principal*ratio,gainTaken=Math.max(0,take-principalTaken);if(!['lci','lca','poupanca','outro'].includes(item.type))realizedTax+=gainTaken*irRate(investmentDays(lot.date,e.date));lot.value-=take;lot.principal-=principalTaken;remaining-=take;}}}
+    if(key===asOf)break;
+    const weekday=dt.getUTCDay();let daily=0;
+    if(item.mode==='cdi'){
+      if(weekday!==0&&weekday!==6){let annual=investmentRatesCache[key];if(!Number.isFinite(annual)){const prior=Object.keys(investmentRatesCache).filter(k=>/^\d{4}-\d{2}-\d{2}$/.test(k)&&k<=key).sort().pop();annual=prior?investmentRatesCache[prior]:investmentRatesCache.latest;}annual=Number.isFinite(annual)?annual:0;const base=Math.pow(1+annual/100,1/252)-1;daily=Math.pow(1+base,Number(item.rate||100)/100)-1;}
+    }else{const r=Number(item.rate||0)/100;daily=item.period==='daily'?r:item.period==='monthly'?Math.pow(1+r,1/30)-1:Math.pow(1+r,1/365)-1;}
+    if(daily)for(const lot of lots)lot.value*=1+daily;
+  }
+  return {lots:lots.filter(l=>l.value>0.000001),realizedTax};
+}
+function investmentGross(item,asOf=today()){
+  const state=investmentLotsAtDate(item,asOf),lots=state.lots,gross=lots.reduce((s,l)=>s+l.value,0),capital=lots.reduce((s,l)=>s+l.principal,0),profit=Math.max(0,gross-capital);let tax=state.realizedTax||0;
+  if(!['lci','lca','poupanca','outro'].includes(item.type))for(const lot of lots)tax+=Math.max(0,lot.value-lot.principal)*irRate(investmentDays(lot.date,asOf));
+  return {gross,capital,profit,balance:gross,tax,netProfit:profit-tax,net:gross-tax};
+}
+function investmentTax(item,profit,asOf=today()){return investmentGross(item,asOf).tax;}
+function investmentSummary(item){return investmentGross(item);}
+function investmentMovementHistory(item){return [...investmentDeposits(item).map(m=>({...m,kind:'Aporte'})),...investmentWithdrawals(item).map(m=>({...m,kind:'Resgate'}))].sort((a,b)=>b.date.localeCompare(a.date));}
+function renderInvestments(){
+  if(!$('investmentList'))return;
+  const summaries=investments.map(item=>({item,summary:investmentSummary(item)}));
+  const invested=summaries.reduce((s,x)=>s+x.summary.capital,0),gross=summaries.reduce((s,x)=>s+x.summary.gross,0),tax=summaries.reduce((s,x)=>s+x.summary.tax,0),net=gross-tax;
+  $('investmentTotal')&&( $('investmentTotal').textContent=money(invested));
+  $('investmentGross')&&( $('investmentGross').textContent=money(gross-invested));
+  $('investmentTax')&&( $('investmentTax').textContent=money(tax));
+  $('investmentNet')&&( $('investmentNet').textContent=money(net));
+  $('investmentList').innerHTML=summaries.length?summaries.map(({item,summary})=>`<article class="record"><div class="record-main"><div class="record-title">${escapeHTML(item.name)}</div><small>${investmentTypeLabel(item.type)} · ${item.mode==='cdi'?`${item.rate}% do CDI`:`${item.rate}% ${periodLabel(item.period)}`} · Aplicado em ${dateBR(item.date)}</small><small>Capital atual: ${money(summary.capital)} · Rendimento bruto: ${money(summary.profit)}</small><small>IR estimado: ${money(summary.tax)} · Líquido: ${money(summary.net)}</small><span class="status ${item.active?'completed':'pending'}">${item.active?'Ativo':'Encerrado'}</span></div><div class="record-side"><strong>${money(summary.net)}</strong><div class="record-actions"><button class="mini secondary" data-invest-action="deposit" data-id="${escapeHTML(item.id)}">Novo aporte</button><button class="mini secondary" data-invest-action="withdraw" data-id="${escapeHTML(item.id)}">Resgatar</button><button class="mini secondary" data-invest-action="history" data-id="${escapeHTML(item.id)}">Histórico</button><button class="mini secondary" data-invest-action="edit" data-id="${escapeHTML(item.id)}">Editar</button><button class="mini danger" data-invest-action="delete" data-id="${escapeHTML(item.id)}">Excluir</button></div></div></article>`).join(''):'<p class="muted">Nenhum investimento cadastrado.</p>';
+  renderInvestmentReports();
+  if(investments.some(x=>x.mode==='cdi')&&!investmentRatesCache.loadedFor){loadInvestmentCDI().then(()=>renderInvestments());}
+}
+function investmentTypeLabel(t){return ({cdb:'CDB',lci:'LCI',lca:'LCA',tesouro:'Tesouro Direto',poupanca:'Poupança',outro:'Outro'})[t]||'Outro';}
+function periodLabel(p){return ({daily:'ao dia',monthly:'ao mês',annual:'ao ano'})[p]||p;}
+function renderInvestmentReports(){
+  const box=$('investmentReport');if(!box)return;
+  const selected=$('investmentReportMonth')?.value||currentMonth();
+  const rows=[];
+  investments.forEach(item=>{const monthStart=`${selected}-01`;const [yy,mm]=selected.split('-').map(Number);const monthEnd=new Date(Date.UTC(yy,mm,0)).toISOString().slice(0,10);const start=item.date>monthStart?item.date:monthStart;const end=today()<monthEnd?today():monthEnd;if(start>end)return;const a=investmentGross(item,start),b=investmentGross(item,end);rows.push({name:item.name,profit:b.gross-a.gross});});
+  box.innerHTML=rows.length?rows.map(x=>`<div class="record"><div class="record-main">${escapeHTML(x.name)}</div><strong>${money(x.profit)}</strong></div>`).join(''):'<p class="muted">Sem movimentação de rendimento neste mês.</p>';
+}
+function resetInvestmentForm(){editingInvestmentId=null;['investmentName','investmentAmount','investmentRate','investmentDate','investmentMaturity'].forEach(id=>{if($(id))$(id).value='';});if($('investmentDate'))$('investmentDate').value=today();if($('investmentType'))$('investmentType').value='cdb';if($('investmentMode'))$('investmentMode').value='cdi';if($('investmentPeriod'))$('investmentPeriod').value='annual';if($('investmentRate'))$('investmentRate').value='100';if($('investmentFormTitle'))$('investmentFormTitle').textContent='Novo investimento';if($('investmentSave'))$('investmentSave').textContent='Cadastrar investimento';toggleInvestmentRateFields();}
+function toggleInvestmentRateFields(){const cdi=$('investmentMode')?.value==='cdi';if($('investmentRateLabel'))$('investmentRateLabel').textContent=cdi?'Percentual do CDI (%)':'Taxa de rendimento (%)';if($('investmentPeriodWrap'))$('investmentPeriodWrap').classList.toggle('hidden',cdi);}
+async function saveInvestment(){
+  const name=$('investmentName').value.trim(),amount=Number($('investmentAmount').value),rate=Number($('investmentRate').value),date=$('investmentDate').value,type=$('investmentType').value,mode=$('investmentMode').value,period=$('investmentPeriod').value,maturity=$('investmentMaturity').value||null;
+  if(!name||!Number.isFinite(amount)||amount<=0||!Number.isFinite(rate)||rate<0||!validDate(date))return alert('Preencha nome, valor, taxa e data corretamente.');
+  if(maturity&&(!validDate(maturity)||maturity<date))return alert('A data de vencimento deve ser igual ou posterior à aplicação.');
+  const old=investments,existing=editingInvestmentId?investments.find(x=>x.id===editingInvestmentId):null;
+  const item={id:existing?.id||randomId(),name,amount,type,mode,rate,period,date,maturity,active:true,movements:existing?.movements||[],updatedAt:Date.now()};
+  investments=existing?investments.map(x=>x.id===existing.id?item:x):[...investments,item];
+  try{const result=await persist();resetInvestmentForm();renderInvestments();alert(persistenceFeedback(result,'Investimento'));}catch(e){investments=old;alert(`Não foi possível salvar: ${e.message}`);}
+}
+function editInvestment(id){const x=investments.find(i=>i.id===id);if(!x)return;editingInvestmentId=id;$('investmentName').value=x.name;$('investmentAmount').value=x.amount;$('investmentRate').value=x.rate;$('investmentDate').value=x.date;$('investmentMaturity').value=x.maturity||'';$('investmentType').value=x.type;$('investmentMode').value=x.mode;$('investmentPeriod').value=x.period;$('investmentFormTitle').textContent='Editar investimento';$('investmentSave').textContent='Salvar alterações';toggleInvestmentRateFields();$('investmentName').scrollIntoView({behavior:'smooth',block:'center'});}
+async function addInvestmentMovement(id,kind){const item=investments.find(x=>x.id===id);if(!item)return;const raw=prompt(kind==='deposit'?'Valor do novo aporte (R$):':'Valor do resgate (R$):');if(raw===null)return;const value=Number(raw.replace(',','.'));if(!Number.isFinite(value)||value<=0)return alert('Informe um valor maior que zero.');const date=prompt('Data da movimentação (AAAA-MM-DD):',today())||today();if(!validDate(date)||date<item.date)return alert('Informe uma data válida, posterior à aplicação.');if(kind==='withdrawal'&&value>investmentSummary(item).gross)return alert('O resgate não pode superar o saldo bruto estimado.');const old=investments;const updated={...item,movements:[...(item.movements||[]),{id:randomId(),kind,value,date}],updatedAt:Date.now()};investments=investments.map(x=>x.id===id?updated:x);try{const result=await persist();renderInvestments();alert(persistenceFeedback(result,kind==='deposit'?'Aporte':'Resgate'));}catch(e){investments=old;alert(`Não foi possível registrar: ${e.message}`);}}
+function showInvestmentHistory(id){const item=investments.find(x=>x.id===id);if(!item)return;const lines=investmentMovementHistory(item).map(m=>`${m.kind} · ${dateBR(m.date)} · ${money(m.value)}`);alert(`${item.name}\n\n${lines.join('\n')||'Sem movimentações adicionais.'}`);}
+async function handleInvestmentAction(event){const b=event.target.closest('button[data-invest-action]');if(!b)return;const id=b.dataset.id,action=b.dataset.investAction,item=investments.find(x=>x.id===id);if(!item)return;if(action==='edit')return editInvestment(id);if(action==='deposit'||action==='withdraw')return addInvestmentMovement(id,action==='deposit'?'deposit':'withdrawal');if(action==='history')return showInvestmentHistory(id);if(action==='delete'){if(!confirm(`Excluir o investimento "${item.name}" e todo o histórico dele?`))return;const old=investments;investments=investments.filter(x=>x.id!==id);try{const result=await persist();renderInvestments();alert(persistenceFeedback(result,'Investimento excluído'));}catch(e){investments=old;alert(`Não foi possível excluir: ${e.message}`);}}}
 
 /* Backup criptografado */
 async function buildBackup(password){
@@ -900,7 +955,7 @@ async function logout(){
     if(supabaseClient){const {error}=await supabaseClient.auth.signOut();if(error)signOutError=error;}
   }catch(error){signOutError=error;}
   /* Bloqueia e limpa a memória mesmo se o servidor estiver indisponível. */
-  currentUser=null;cryptoKey=null;records=[];deletedIds=[];goalPercent=15;goalUpdatedAt=0;
+  currentUser=null;cryptoKey=null;records=[];investments=[];deletedIds=[];goalPercent=15;goalUpdatedAt=0;
   plan={income:0,percentages:{...DEFAULT_PERCENTAGES},updatedAt:0};editingId=null;remoteRevision=0;
   $('app')?.classList.add('hidden');$('lock')?.classList.remove('hidden');
   if($('pass'))$('pass').value='';
@@ -916,6 +971,11 @@ function bindEvents(){
   $('offlineBtn')?.classList.remove('hidden');
   $('pass')?.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('loginBtn')?.click();}});
   $('saveBtn')?.addEventListener('click',saveRecord);
+  $('investmentSave')?.addEventListener('click',saveInvestment);
+  $('investmentReset')?.addEventListener('click',resetInvestmentForm);
+  $('investmentMode')?.addEventListener('change',toggleInvestmentRateFields);
+  $('investmentList')?.addEventListener('click',handleInvestmentAction);
+  $('investmentReportMonth')?.addEventListener('change',renderInvestmentReports);
   $('cancelEditBtn')?.addEventListener('click',()=>{resetEntryForm();showTab('expenses');});
   $('type')?.addEventListener('change',()=>{if($('type').value==='in')$('category').value='Salário';else if($('category').value==='Salário')$('category').value='Moradia';});
   document.querySelectorAll('[data-tab]').forEach(b=>b.addEventListener('click',()=>showTab(b.dataset.tab)));
@@ -929,8 +989,7 @@ function bindEvents(){
   $('transactions')?.addEventListener('click',handleRecordAction);
   $('exportBtn')?.addEventListener('click',async()=>{try{await exportBackup();}catch(e){alert(`Não foi possível criar o backup: ${e.message}`);}});
   $('importBtn')?.addEventListener('click',importBackup);
-  $('syncBtn')?.addEventListener('click',requestCloudSync);
-  $('homeSyncBtn')?.addEventListener('click',requestCloudSync);
+  $('syncBtn')?.addEventListener('click',async()=>{try{await syncNow();}catch(e){setStatus(`Falha na sincronização: ${e.message}`);alert(`Não foi possível sincronizar: ${e.message}`);}});
   $('logoutBtn')?.addEventListener('click',logout);
   $('homeLogoutBtn')?.addEventListener('click',logout);
 }
