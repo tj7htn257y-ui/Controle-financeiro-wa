@@ -315,6 +315,8 @@
     .top-actions {
       display:flex;
       justify-content:flex-end;
+      flex-wrap:wrap;
+      gap:8px;
       margin-top:12px;
     }
 
@@ -322,6 +324,7 @@
       width:auto;
       min-width:105px;
       padding:9px 14px;
+      flex:1 1 150px;
     }
 
     .section-note {
@@ -420,6 +423,9 @@
       </div>
 
       <div class="top-actions">
+        <button id="homeSyncBtn">
+          Entrar e sincronizar com a nuvem
+        </button>
         <button id="homeLogoutBtn" class="danger">
           Sair da conta
         </button>
@@ -660,14 +666,14 @@
 
       <div class="card">
 
-        <h2>Sincronização</h2>
+        <h2>Sincronização com a nuvem</h2>
 
         <p class="muted" id="syncInfo">
-          Esta versão funciona localmente.
+          Entre na sua conta para enviar e recuperar os dados pelo Supabase.
         </p>
 
         <button id="syncBtn">
-          Sincronizar agora
+          Entrar e sincronizar com a nuvem
         </button>
 
       </div>
@@ -724,12 +730,12 @@
     </section>
 
     <footer>
-      Meu Controle Financeiro · Uso pessoal · Dados locais criptografados
+      Meu Controle Financeiro · Dados criptografados no aparelho e, quando conectado, na nuvem
     </footer>
 
   </main>
 
-  <script src="./app.js?v=13.3"></script>
+  <script src="./app.js?v=13.4"></script>
 
 </body>
 </html>
