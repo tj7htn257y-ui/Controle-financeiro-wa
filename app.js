@@ -1,7 +1,7 @@
 'use strict';
 
 /*
- * Meu Controle Financeiro — versão 13.2
+ * Meu Controle Financeiro — versão 13.4
  * Supabase Auth + cofre criptografado + IndexedDB + sincronização Realtime.
  *
  * Compatibilidade do cofre:
@@ -592,13 +592,38 @@ async function syncFromCloud(){
 async function syncNow(){
   if(!currentUser)throw new Error('Entre na sua conta para sincronizar.');
   if(!navigator.onLine)throw new Error('O aparelho está sem conexão com a internet.');
+  if(syncInProgress){setStatus('Sincronização já está em andamento.');return;}
+  setStatus('Sincronizando dados com o Supabase...');
   await syncFromCloud();
+  setStatus('Sincronização concluída. Seus dados estão atualizados na nuvem.');
+}
+
+/* Abre a tela de autenticação sem apagar o cofre local. Ao entrar,
+   initializeCloudVault mescla os dados locais com os dados da conta. */
+function requestCloudSync(){
+  if(currentUser){
+    syncNow().catch(error=>{
+      setStatus(`Falha na sincronização: ${error.message}`);
+      alert(`Não foi possível sincronizar: ${error.message}`);
+    });
+    return;
+  }
+  $('app')?.classList.add('hidden');
+  $('lock')?.classList.remove('hidden');
+  showMessage('Para enviar seus dados à nuvem, entre com o e-mail e a senha da sua conta. O cofre deste aparelho será preservado e mesclado com a nuvem.');
+  setStatus('Aguardando autenticação para sincronizar.');
+  if($('email')&&!$('email').value&&currentUser?.email)$('email').value=currentUser.email;
+  $('email')?.focus();
 }
 
 /* UI: navegação e relatórios */
 function openApp(){
   $('lock')?.classList.add('hidden');$('app')?.classList.remove('hidden');
-  if($('cloudLabel'))$('cloudLabel').textContent=currentUser?'Conta protegida · Supabase conectado':'Modo local · alterações neste aparelho';
+  if($('cloudLabel'))$('cloudLabel').textContent=currentUser
+    ?`Conta conectada: ${currentUser.email||'Supabase'}`
+    :'Modo local · dados ainda não enviados à nuvem';
+  if($('homeSyncBtn'))$('homeSyncBtn').textContent=currentUser?'Sincronizar agora':'Entrar e sincronizar com a nuvem';
+  if(!currentUser)setStatus('Modo local: os dados estão somente neste aparelho. Entre na conta para sincronizar.');
   if($('date'))$('date').value=today();
   if($('expenseMonth'))$('expenseMonth').value=currentMonth();
   render();
@@ -904,7 +929,8 @@ function bindEvents(){
   $('transactions')?.addEventListener('click',handleRecordAction);
   $('exportBtn')?.addEventListener('click',async()=>{try{await exportBackup();}catch(e){alert(`Não foi possível criar o backup: ${e.message}`);}});
   $('importBtn')?.addEventListener('click',importBackup);
-  $('syncBtn')?.addEventListener('click',async()=>{try{await syncNow();}catch(e){setStatus(`Falha na sincronização: ${e.message}`);alert(`Não foi possível sincronizar: ${e.message}`);}});
+  $('syncBtn')?.addEventListener('click',requestCloudSync);
+  $('homeSyncBtn')?.addEventListener('click',requestCloudSync);
   $('logoutBtn')?.addEventListener('click',logout);
   $('homeLogoutBtn')?.addEventListener('click',logout);
 }
