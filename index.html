@@ -503,16 +503,13 @@
         <input id="investmentRate" type="number" min="0" step="0.01"
           value="100" inputmode="decimal">
 
-        <div id="investmentPeriodWrap">
-          <label for="investmentPeriod">Periodicidade do rendimento</label>
+        <div id="investmentPeriodWrap" class="hidden">
+          <label for="investmentPeriod">Periodicidade da taxa</label>
           <select id="investmentPeriod">
-            <option value="daily" selected>Diário</option>
+            <option value="daily">Diária</option>
             <option value="monthly">Mensal</option>
-            <option value="annual">Anual</option>
+            <option value="annual" selected>Anual</option>
           </select>
-          <p id="investmentPeriodHelp" class="muted section-note">
-            O CDI é acumulado diariamente em dias úteis. Essa periodicidade é automática para aplicações atreladas ao CDI.
-          </p>
         </div>
 
         <label for="investmentMaturity">Vencimento (opcional)</label>
@@ -591,7 +588,7 @@
 
   </main>
 
-  <script src="./app.js?v=13.5"></script>
+  <script src="./app.js?v=13.4"></script>
 
 </body>
 </html>
