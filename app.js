@@ -1,7 +1,7 @@
 'use strict';
 
 /*
- * Meu Controle Financeiro — versão 14.4 (capitalização efetiva por periodicidade e IR regressivo revisados)
+ * Meu Controle Financeiro — versão 14.5 (CDI composto diariamente, periodicidade efetiva e IR regressivo)
  * Supabase Auth + cofre criptografado + IndexedDB + sincronização Realtime.
  *
  * Compatibilidade do cofre:
@@ -775,36 +775,54 @@ function investmentValuationDate(item,asOf=today()){
   return item.maturity&&item.maturity<requested?item.maturity:requested;
 }
 async function loadInvestmentCDI(){
-  const start=investments.filter(x=>x.mode==='cdi').map(x=>x.date).sort()[0];
+  const start=investments.filter(x=>x.mode==='cdi').map(x=>x.date).filter(validDate).sort()[0];
   if(!start)return;
   const todayKey=today();
   const loadKey=`${start}:${todayKey}`;
   if(investmentRatesCache.loadedFor===loadKey||investmentRatesCache.loadingFor===loadKey)return;
-  const [y,m,d]=start.split('-');
-  const [ey,em,ed]=todayKey.split('-');
-  const url=`https://api.bcb.gov.br/dados/serie/bcdata.sgs.12/dados?formato=json&dataInicial=${d}/${m}/${y}&dataFinal=${ed}/${em}/${ey}`;
   investmentRatesCache.loadingFor=loadKey;
   try{
-    const response=await fetch(url,{cache:'no-store'});
-    if(!response.ok)throw new Error(`Consulta CDI indisponível (HTTP ${response.status}).`);
-    const data=await response.json();
-    if(!Array.isArray(data))throw new Error('A série CDI retornou um formato inesperado.');
-    let latest=null;
-    for(const row of data){
-      const [rd,rm,ry]=String(row.data||'').split('/');
-      const key=`${ry}-${rm}-${rd}`;
-      const rate=Number(String(row.valor??'').replace(',','.'));
-      if(validDate(key)&&Number.isFinite(rate)&&rate>=0){
-        investmentRatesCache[key]=rate;
-        latest=rate;
+    const parseISO=(value)=>{
+      const [y,m,d]=value.split('-').map(Number);
+      return new Date(Date.UTC(y,m-1,d));
+    };
+    const formatBCB=(date)=>`${String(date.getUTCDate()).padStart(2,'0')}/${String(date.getUTCMonth()+1).padStart(2,'0')}/${date.getUTCFullYear()}`;
+    const from=parseISO(start),to=parseISO(todayKey);
+    if(!Number.isFinite(from.getTime())||!Number.isFinite(to.getTime())||from>to)throw new Error('Período de consulta CDI inválido.');
+    const fetched={};
+    /* A API SGS limita cada consulta diária a no máximo dez anos.
+       Dividimos em janelas inferiores a esse limite para preservar históricos longos. */
+    let cursor=new Date(from);
+    while(cursor<=to){
+      const chunkEnd=new Date(cursor);
+      chunkEnd.setUTCFullYear(chunkEnd.getUTCFullYear()+9);
+      chunkEnd.setUTCDate(chunkEnd.getUTCDate()-1);
+      if(chunkEnd>to)chunkEnd.setTime(to.getTime());
+      const url=`https://api.bcb.gov.br/dados/serie/bcdata.sgs.12/dados?formato=json&dataInicial=${encodeURIComponent(formatBCB(cursor))}&dataFinal=${encodeURIComponent(formatBCB(chunkEnd))}`;
+      const response=await fetch(url,{cache:'no-store'});
+      if(!response.ok)throw new Error(`Consulta CDI indisponível (HTTP ${response.status}) no período ${formatBCB(cursor)} a ${formatBCB(chunkEnd)}.`);
+      const data=await response.json();
+      if(!Array.isArray(data))throw new Error('A série CDI retornou um formato inesperado.');
+      for(const row of data){
+        const [rd,rm,ry]=String(row.data||'').split('/');
+        const key=`${ry}-${rm}-${rd}`;
+        const raw=String(row.valor??'').trim().replace(',','.');
+        const rate=Number(raw);
+        if(validDate(key)&&raw!==''&&Number.isFinite(rate)&&rate>=0)fetched[key]=rate;
       }
+      cursor=new Date(chunkEnd);
+      cursor.setUTCDate(cursor.getUTCDate()+1);
     }
-    if(latest!==null)investmentRatesCache.latest=latest;
+    const keys=Object.keys(fetched).sort();
+    if(!keys.length)throw new Error('O Banco Central não retornou observações CDI para o período solicitado.');
+    for(const key of Object.keys(investmentRatesCache))if(/^\d{4}-\d{2}-\d{2}$/.test(key))delete investmentRatesCache[key];
+    Object.assign(investmentRatesCache,fetched);
+    investmentRatesCache.latest=fetched[keys[keys.length-1]];
     investmentRatesCache.loadedFor=loadKey;
     investmentRatesCache.lastError=null;
     delete investmentRatesCache.failedFor;
   }catch(error){
-    /* Falha não é marcada como carregada: a próxima tentativa poderá repetir. */
+    /* Não marca a consulta como concluída: uma tentativa posterior poderá repetir. */
     investmentRatesCache.lastError=error?.message||'Falha ao consultar CDI.';
     investmentRatesCache.failedFor=loadKey;
     console.warn('[MCF] Não foi possível atualizar a série CDI do Banco Central:',error);
@@ -837,18 +855,18 @@ function investmentPeriodEnd(startDate,period,anchorDay=null,anchorMonth=null){
 function investmentPeriodDailyRate(item,cdiDailyPercent,periodStart,periodEnd){
   if(item.mode==='cdi'){
     if(!Number.isFinite(cdiDailyPercent)||cdiDailyPercent<0)return 0;
-    /* SGS série 12 já fornece a taxa CDI diária em percentual.
-       Aplica-se somente o percentual do CDI informado pelo usuário. */
+    /* SGS 12 publica CDI em % ao dia. O percentual contratado é aplicado
+       à taxa diária, e o fator é composto diariamente; a periodicidade
+       escolhida define quando o saldo acumulado é incorporado ao capital. */
     return (cdiDailyPercent/100)*(Number(item.rate||0)/100);
   }
-  /* A taxa informada é efetiva para o período escolhido.
-     Distribuímos a taxa pelos dias reais do período, sem juros sobre juros
-     antes do fechamento. Assim, o percentual informado é atingido no fim
-     do período e só então incorporado ao capital. */
+  /* A taxa do usuário é efetiva para o período selecionado. Convertemos
+     para uma taxa diária equivalente, de modo que a composição diária
+     alcance exatamente a taxa informada ao fim do período. */
   const periodRate=Number(item.rate||0)/100;
   const days=investmentDays(periodStart,periodEnd);
   if(!Number.isFinite(periodRate)||periodRate<0||days<=0)return 0;
-  return periodRate/days;
+  return Math.pow(1+periodRate,1/days)-1;
 }
 function investmentLotsAtDate(item,asOf=today()){
   const valuationDate=investmentValuationDate(item,asOf);
@@ -937,10 +955,10 @@ function investmentLotsAtDate(item,asOf=today()){
         item,cdiRate,lot.periodStart,lot.nextCapitalizationDate
       );
       if(dailyRate<=0)continue;
-      /* Acumula juros sobre a base fixa do período. O rendimento acumulado
-         não rende novamente antes da data de capitalização escolhida.
-         No fechamento, lot.value recebe periodValue e inicia novo período. */
-      lot.periodValue=Number(lot.periodValue??lot.value)+Number(lot.value??0)*dailyRate;
+      /* O saldo do período recebe o fator diário. O capital principal só é
+         atualizado em nextCapitalizationDate, respeitando a periodicidade
+         escolhida sem perder a composição diária do CDI. */
+      lot.periodValue=Number(lot.periodValue??lot.value)*(1+dailyRate);
     }
   }
 
