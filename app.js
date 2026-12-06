@@ -1351,4 +1351,32 @@ async function boot(){
   $('lock')?.classList.remove('hidden');$('app')?.classList.add('hidden');
   $('createBtn')?.classList.remove('hidden');$('loginBtn')?.classList.remove('hidden');$('offlineBtn')?.classList.remove('hidden');
   const intro=$('lock')?.querySelector('.center .muted');
-  if(intro)intro.textContent='Entre com seu e-mail e senha 
+  if(intro)intro.textContent='Entre com seu e-mail e senha para acessar seus dados criptografados e sincronizados. Você também pode abrir o cofre local quando estiver sem internet.';
+  if($('syncInfo'))$('syncInfo').textContent='Entre na conta e use Sincronizar agora para atualizar o cofre na nuvem.';
+  try{
+    await initSupabase();
+    const {data:{session}}=await supabaseClient.auth.getSession();
+    if(session){
+      /* A sessão pode permanecer autenticada; o cofre só abre após informar a senha. */
+      currentUser=null;
+    }
+    setStatus('Entre com seu e-mail e senha para acessar o cofre sincronizado.');
+    if(!window.isSecureContext)showMessage('Abra o aplicativo pelo endereço HTTPS para habilitar a criptografia.');
+  }catch(e){
+    setStatus('Não foi possível iniciar o serviço de nuvem. Confira sua conexão.');
+    showMessage(e.message);
+  }
+}
+window.addEventListener('online',()=>{
+  if(currentUser&&cryptoKey)syncNow().catch(e=>setStatus(`Sincronização pendente: ${e.message}`));
+  if(cryptoKey&&investments.some(x=>x.mode==='cdi')){
+    delete investmentRatesCache.failedFor;
+    loadInvestmentCDI().then(()=>renderInvestments());
+  }
+});
+window.addEventListener('error',e=>console.error('[MCF] Erro JavaScript:',e.error||e.message));
+window.addEventListener('unhandledrejection',e=>console.error('[MCF] Falha assíncrona:',e.reason));
+if('serviceWorker'in navigator&&window.isSecureContext){
+  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update().catch(()=>{})).catch(e=>console.warn('[MCF] Service Worker não registrado:',e)));
+}
+document.addEventListener('DOMContentLoaded',boot);
