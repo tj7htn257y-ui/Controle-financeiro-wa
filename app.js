@@ -1,7 +1,7 @@
 'use strict';
 
 /*
- * Meu Controle Financeiro — versão 14.3 (capitalização efetiva por periodicidade e IR regressivo revisados)
+ * Meu Controle Financeiro — versão 14.4 (capitalização efetiva por periodicidade e IR regressivo revisados)
  * Supabase Auth + cofre criptografado + IndexedDB + sincronização Realtime.
  *
  * Compatibilidade do cofre:
@@ -1000,11 +1000,51 @@ function renderInvestments(){
 function investmentTypeLabel(t){return ({cdb:'CDB',lci:'LCI',lca:'LCA',tesouro:'Tesouro Direto',poupanca:'Poupança',outro:'Outro'})[t]||'Outro';}
 function periodLabel(p){return ({daily:'diária',weekly:'semanal',monthly:'mensal',annual:'anual'})[p]||'não definida';}
 function renderInvestmentReports(){
-  const box=$('investmentReport');if(!box)return;
+  const box=$('investmentReport');
+  if(!box)return;
+
   const selected=$('investmentReportMonth')?.value||currentMonth();
+  if(!/^\d{4}-\d{2}$/.test(selected)){
+    box.innerHTML='<p class="muted">Selecione um mês válido.</p>';
+    return;
+  }
+
+  const [year,month]=selected.split('-').map(Number);
+  const monthStart=`${selected}-01`;
+  const monthEnd=new Date(Date.UTC(year,month,0)).toISOString().slice(0,10);
+  const todayDate=today();
+  const periodEnd=todayDate<monthEnd?todayDate:monthEnd;
+  const previousDate=new Date(Date.UTC(year,month-1,1)-86400000).toISOString().slice(0,10);
+
+  if(monthStart>todayDate){
+    box.innerHTML='<p class="muted">Ainda não há rendimento apurado para este mês.</p>';
+    return;
+  }
+
   const rows=[];
-  investments.forEach(item=>{const monthStart=`${selected}-01`;const [yy,mm]=selected.split('-').map(Number);const monthEnd=new Date(Date.UTC(yy,mm,0)).toISOString().slice(0,10);const start=item.date>monthStart?item.date:monthStart;const end=today()<monthEnd?today():monthEnd;if(start>end)return;const a=investmentGross(item,start),b=investmentGross(item,end);rows.push({name:item.name,profit:b.gross-a.gross});});
-  box.innerHTML=rows.length?rows.map(x=>`<div class="record"><div class="record-main">${escapeHTML(x.name)}</div><strong>${money(x.profit)}</strong></div>`).join(''):'<p class="muted">Sem movimentação de rendimento neste mês.</p>';
+  investments.forEach(item=>{
+    if(item.date>periodEnd)return;
+
+    /* Compara o saldo no fim do período com o saldo do dia anterior.
+       Depois remove aportes e devolve resgates para isolar somente o rendimento. */
+    const before=investmentGross(item,previousDate).gross;
+    const after=investmentGross(item,periodEnd).gross;
+
+    const deposits=investmentDeposits(item)
+      .filter(m=>m.date>=monthStart&&m.date<=periodEnd)
+      .reduce((sum,m)=>sum+Number(m.value||0),0);
+
+    const withdrawals=investmentWithdrawals(item)
+      .filter(m=>m.date>=monthStart&&m.date<=periodEnd)
+      .reduce((sum,m)=>sum+Number(m.value||0),0);
+
+    const profit=after-before-deposits+withdrawals;
+    rows.push({name:item.name,profit});
+  });
+
+  box.innerHTML=rows.length
+    ?rows.map(x=>`<div class="record"><div class="record-main">${escapeHTML(x.name)}</div><strong class="${x.profit>=0?'amount in':'amount out'}">${money(x.profit)}</strong></div>`).join('')
+    :'<p class="muted">Nenhum investimento com saldo neste mês.</p>';
 }
 function resetInvestmentForm(){editingInvestmentId=null;['investmentName','investmentAmount','investmentRate','investmentDate','investmentMaturity'].forEach(id=>{if($(id))$(id).value='';});if($('investmentDate'))$('investmentDate').value=today();if($('investmentType'))$('investmentType').value='cdb';if($('investmentMode'))$('investmentMode').value='';if($('investmentPeriod'))$('investmentPeriod').value='';if($('investmentRate'))$('investmentRate').value='';if($('investmentFormTitle'))$('investmentFormTitle').textContent='Novo investimento';if($('investmentSave'))$('investmentSave').textContent='Cadastrar investimento';toggleInvestmentRateFields();}
 function toggleInvestmentRateFields(){
