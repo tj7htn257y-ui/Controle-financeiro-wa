@@ -1,7 +1,7 @@
 'use strict';
 
 /*
- * Meu Controle Financeiro — versão 13.5 (cálculo de investimentos revisado)
+ * Meu Controle Financeiro — versão 14.1 (motor de investimentos e IR regressivo revisados)
  * Supabase Auth + cofre criptografado + IndexedDB + sincronização Realtime.
  *
  * Compatibilidade do cofre:
@@ -752,101 +752,192 @@ let investmentRatesCache={};
 function investmentDeposits(item){return [{kind:'deposit',value:item.amount,date:item.date},...(item.movements||[]).filter(m=>m.kind==='deposit')].sort((a,b)=>a.date.localeCompare(b.date));}
 function investmentWithdrawals(item){return (item.movements||[]).filter(m=>m.kind==='withdrawal').sort((a,b)=>a.date.localeCompare(b.date));}
 function investmentPrincipal(item){return investmentDeposits(item).reduce((s,m)=>s+m.value,0)-investmentWithdrawals(item).reduce((s,m)=>s+m.value,0);}
-function investmentDays(a,b){return Math.max(0,Math.floor((new Date(`${b}T12:00:00Z`)-new Date(`${a}T12:00:00Z`))/86400000));}
-function irRate(days){return days<=180?0.225:days<=360?0.20:days<=720?0.175:0.15;}
+function investmentDays(a,b){
+  if(!validDate(a)||!validDate(b)||b<=a)return 0;
+  return Math.floor((Date.parse(`${b}T12:00:00Z`)-Date.parse(`${a}T12:00:00Z`))/86400000);
+}
+function irRate(days){
+  if(days<=180)return 0.225;
+  if(days<=360)return 0.20;
+  if(days<=720)return 0.175;
+  return 0.15;
+}
+function investmentIsTaxExempt(item){
+  /* Somente LCI, LCA e poupança são tratadas como isentas nesta regra. */
+  return ['lci','lca','poupanca'].includes(String(item.type||'').toLowerCase());
+}
+function investmentValuationDate(item,asOf=today()){
+  const requested=validDate(asOf)?asOf:today();
+  if(requested<item.date)return item.date;
+  return item.maturity&&item.maturity<requested?item.maturity:requested;
+}
 async function loadInvestmentCDI(){
   const start=investments.filter(x=>x.mode==='cdi').map(x=>x.date).sort()[0];
-  if(!start||investmentRatesCache.loadedFor===start)return;
-  const [y,m,d]=start.split('-');const [ey,em,ed]=today().split('-');
+  if(!start)return;
+  const todayKey=today();
+  const loadKey=`${start}:${todayKey}`;
+  if(investmentRatesCache.loadedFor===loadKey||investmentRatesCache.loadingFor===loadKey)return;
+  const [y,m,d]=start.split('-');
+  const [ey,em,ed]=todayKey.split('-');
   const url=`https://api.bcb.gov.br/dados/serie/bcdata.sgs.12/dados?formato=json&dataInicial=${d}/${m}/${y}&dataFinal=${ed}/${em}/${ey}`;
-  try{const response=await fetch(url,{cache:'no-store'});if(!response.ok)throw new Error('Consulta CDI indisponível');const data=await response.json();let latest=null;for(const row of data){const [rd,rm,ry]=row.data.split('/');const key=`${ry}-${rm}-${rd}`;const rate=Number(String(row.valor).replace(',','.'));if(Number.isFinite(rate)){investmentRatesCache[key]=rate;latest=rate;}}if(latest!==null)investmentRatesCache.latest=latest;investmentRatesCache.loadedFor=start;}catch(error){investmentRatesCache.loadedFor=start;console.warn('[MCF] Não foi possível atualizar a série CDI do Banco Central:',error);}
+  investmentRatesCache.loadingFor=loadKey;
+  try{
+    const response=await fetch(url,{cache:'no-store'});
+    if(!response.ok)throw new Error(`Consulta CDI indisponível (HTTP ${response.status}).`);
+    const data=await response.json();
+    if(!Array.isArray(data))throw new Error('A série CDI retornou um formato inesperado.');
+    let latest=null;
+    for(const row of data){
+      const [rd,rm,ry]=String(row.data||'').split('/');
+      const key=`${ry}-${rm}-${rd}`;
+      const rate=Number(String(row.valor??'').replace(',','.'));
+      if(validDate(key)&&Number.isFinite(rate)&&rate>=0){
+        investmentRatesCache[key]=rate;
+        latest=rate;
+      }
+    }
+    if(latest!==null)investmentRatesCache.latest=latest;
+    investmentRatesCache.loadedFor=loadKey;
+    investmentRatesCache.lastError=null;
+  }catch(error){
+    /* Falha não é marcada como carregada: a próxima tentativa poderá repetir. */
+    investmentRatesCache.lastError=error?.message||'Falha ao consultar CDI.';
+    console.warn('[MCF] Não foi possível atualizar a série CDI do Banco Central:',error);
+  }finally{
+    if(investmentRatesCache.loadingFor===loadKey)delete investmentRatesCache.loadingFor;
+  }
 }
 function investmentPeriodDays(item){
-  /* CDI é apropriado em dias úteis; taxas sobre o principal usam dias corridos. */
+  /* CDI é contado por observações/dias úteis; demais modalidades por dias corridos. */
   const periods=item.mode==='cdi'
     ?{daily:1,weekly:5,monthly:21,annual:252}
     :{daily:1,weekly:7,monthly:30,annual:365};
   return periods[item.period]||1;
 }
+function investmentPeriodDailyRate(item,cdiDailyPercent){
+  if(item.mode==='cdi'){
+    if(!Number.isFinite(cdiDailyPercent)||cdiDailyPercent<0)return 0;
+    /* SGS 12: taxa CDI em percentual ao dia. Ex.: 120% multiplica por 1,20. */
+    return (cdiDailyPercent/100)*(Number(item.rate||0)/100);
+  }
+  /* A taxa cadastrada é efetiva para o período escolhido. Converte para taxa diária equivalente. */
+  const periodRate=Number(item.rate||0)/100;
+  const days=investmentPeriodDays(item);
+  if(!Number.isFinite(periodRate)||periodRate<0||days<=0)return 0;
+  return Math.pow(1+periodRate,1/days)-1;
+}
 function investmentLotsAtDate(item,asOf=today()){
+  const valuationDate=investmentValuationDate(item,asOf);
   const periodDays=investmentPeriodDays(item);
-  const events=[...investmentDeposits(item).map(x=>({...x,kind:'deposit'})),...investmentWithdrawals(item).map(x=>({...x,kind:'withdrawal'}))]
-    .filter(x=>x.date<=asOf).sort((a,b)=>a.date.localeCompare(b.date));
-  const lots=[];let cursor=0,realizedTax=0;
-  const days=investmentDays(item.date,asOf);
+  const events=[
+    ...investmentDeposits(item).map(x=>({...x,kind:'deposit'})),
+    ...investmentWithdrawals(item).map(x=>({...x,kind:'withdrawal'}))
+  ].filter(x=>x.date<=valuationDate).sort((a,b)=>a.date.localeCompare(b.date));
+  const lots=[];
+  let cursor=0,realizedTax=0;
+  const days=investmentDays(item.date,valuationDate);
   for(let day=0;day<=days;day++){
-    const dt=new Date(`${item.date}T12:00:00Z`);dt.setUTCDate(dt.getUTCDate()+day);
+    const dt=new Date(`${item.date}T12:00:00Z`);
+    dt.setUTCDate(dt.getUTCDate()+day);
     const key=dt.toISOString().slice(0,10);
+
+    /* Movimentações do dia são aplicadas antes do rendimento daquele dia. */
     while(cursor<events.length&&events[cursor].date===key){
-      const e=events[cursor++];
-      if(e.kind==='deposit'){
-        lots.push({principal:e.value,value:e.value,date:e.date,pendingGain:0,periodElapsed:0});
-      }else{
-        let remaining=e.value;
-        for(const lot of lots){
-          if(remaining<=0)break;
-          /* Um resgate liquida também o rendimento acumulado no período em curso. */
-          lot.value+=lot.pendingGain||0;lot.pendingGain=0;lot.periodElapsed=0;
-          const take=Math.min(lot.value,remaining),ratio=lot.value>0?take/lot.value:0;
-          const principalTaken=lot.principal*ratio,gainTaken=Math.max(0,take-principalTaken);
-          if(!['lci','lca','poupanca','outro'].includes(item.type))realizedTax+=gainTaken*irRate(investmentDays(lot.date,e.date));
-          lot.value-=take;lot.principal-=principalTaken;remaining-=take;
-        }
+      const event=events[cursor++];
+      if(event.kind==='deposit'){
+        lots.push({
+          principal:event.value,
+          value:event.value,
+          periodValue:event.value,
+          date:event.date,
+          periodElapsed:0
+        });
+        continue;
       }
-    }
-    if(key===asOf)break;
-    let daily=0;
-    if(item.mode==='cdi'){
-      /*
-       * A SGS 12 publica o CDI em percentual AO DIA (% a.d.). Não anualizar
-       * nem extrair raiz 252 novamente. Ex.: 0,050788% a.d. a 120% do CDI
-       * corresponde a 0,050788 / 100 * 1,20 = 0,000609456 ao dia útil.
-       * Só usa a observação da própria data: não replica taxa em feriados,
-       * fins de semana ou dias sem divulgação.
-       */
-      const cdiDailyPercent=investmentRatesCache[key];
-      if(Number.isFinite(cdiDailyPercent)){
-        daily=(cdiDailyPercent/100)*(Number(item.rate||0)/100);
-      }
-    }else{
-      /*
-       * A taxa digitada é a taxa do período selecionado. O rendimento diário
-       * é calculado sobre o capital já creditado; fica pendente e é somado ao
-       * capital somente ao completar o período. Assim, semanal, mensal e
-       * anual realmente têm frequências de capitalização diferentes.
-       */
-      const rate=Number(item.rate||0)/100;
-      daily=rate/periodDays;
-    }
-    if(daily>0){
+
+      let remaining=event.value;
       for(const lot of lots){
-        lot.pendingGain=(lot.pendingGain||0)+lot.value*daily;
-        lot.periodElapsed=(lot.periodElapsed||0)+1;
-        if(lot.periodElapsed>=periodDays){
-          lot.value+=lot.pendingGain;
-          lot.pendingGain=0;
-          lot.periodElapsed=0;
+        if(remaining<=0.0000001)break;
+        /* O resgate encerra o período em curso e inclui o rendimento já acumulado. */
+        lot.value=Number(lot.periodValue??lot.value);
+        lot.periodValue=lot.value;
+        lot.periodElapsed=0;
+        const available=Math.max(0,lot.value);
+        const take=Math.min(available,remaining);
+        if(take<=0)continue;
+        const ratio=available>0?take/available:0;
+        const principalTaken=lot.principal*ratio;
+        const gainTaken=Math.max(0,take-principalTaken);
+        if(!investmentIsTaxExempt(item)){
+          realizedTax+=gainTaken*irRate(investmentDays(lot.date,event.date));
         }
+        lot.value-=take;
+        lot.periodValue=lot.value;
+        lot.principal-=principalTaken;
+        remaining-=take;
+      }
+      if(remaining>0.01){
+        throw new Error(`O resgate de ${money(event.value)} em ${dateBR(event.date)} supera o saldo disponível nessa data.`);
+      }
+    }
+
+    if(key===valuationDate)break;
+    const cdiRate=item.mode==='cdi'?investmentRatesCache[key]:undefined;
+    const dailyRate=investmentPeriodDailyRate(item,cdiRate);
+    if(dailyRate<=0)continue;
+
+    for(const lot of lots){
+      if(lot.value<=0)continue;
+      /* Capitalização composta dentro do período; o capital contábil é atualizado ao fechar o período. */
+      const base=Number(lot.periodValue??lot.value);
+      lot.periodValue=base*(1+dailyRate);
+      lot.periodElapsed=(lot.periodElapsed||0)+1;
+      if(lot.periodElapsed>=periodDays){
+        lot.value=lot.periodValue;
+        lot.periodValue=lot.value;
+        lot.periodElapsed=0;
       }
     }
   }
-  return {lots:lots.filter(l=>l.value>0.000001),realizedTax};
+
+  return {
+    lots:lots.filter(l=>l.value>0.000001||Number(l.periodValue||0)>0.000001),
+    realizedTax
+  };
 }
 function investmentGross(item,asOf=today()){
-  const state=investmentLotsAtDate(item,asOf),lots=state.lots;
-  const gross=lots.reduce((sum,lot)=>sum+lot.value+(lot.pendingGain||0),0);
+  const valuationDate=investmentValuationDate(item,asOf);
+  const state=investmentLotsAtDate(item,valuationDate);
+  const lots=state.lots;
+  const gross=lots.reduce((sum,lot)=>sum+Number(lot.periodValue??lot.value),0);
   const capital=lots.reduce((sum,lot)=>sum+lot.principal,0);
   const capitalized=lots.reduce((sum,lot)=>sum+lot.value,0);
-  const profit=Math.max(0,gross-capital);let tax=state.realizedTax||0;
-  if(!['lci','lca','poupanca','outro'].includes(item.type)){
+  const profit=Math.max(0,gross-capital);
+
+  /*
+   * IR estimado da carteira incide somente sobre o lucro ainda aplicado.
+   * O imposto de resgates anteriores (realizedTax) é histórico e não pode ser
+   * somado novamente ao imposto do saldo remanescente.
+   * Cada aporte usa sua própria data para a alíquota regressiva.
+   */
+  let tax=0;
+  if(!investmentIsTaxExempt(item)){
     for(const lot of lots){
-      const lotGross=lot.value+(lot.pendingGain||0);
-      tax+=Math.max(0,lotGross-lot.principal)*irRate(investmentDays(lot.date,asOf));
+      const lotGross=Number(lot.periodValue??lot.value);
+      const gain=Math.max(0,lotGross-lot.principal);
+      tax+=gain*irRate(investmentDays(lot.date,valuationDate));
     }
   }
-  return {gross,capital,capitalized,profit,balance:gross,tax,netProfit:profit-tax,net:gross-tax};
+  return {
+    gross,capital,capitalized,profit,balance:gross,
+    tax,realizedTax:state.realizedTax||0,
+    netProfit:profit-tax,net:gross-tax
+  };
 }
-function investmentTax(item,profit,asOf=today()){return investmentGross(item,asOf).tax;}
+function investmentTax(item,profit,asOf=today()){
+  /* Mantém a assinatura usada pela interface; devolve o IR estimado real da carteira. */
+  return investmentGross(item,asOf).tax;
+}
 function investmentSummary(item){return investmentGross(item);}
 function investmentMovementHistory(item){return [...investmentDeposits(item).map(m=>({...m,kind:'Aporte'})),...investmentWithdrawals(item).map(m=>({...m,kind:'Resgate'}))].sort((a,b)=>b.date.localeCompare(a.date));}
 function renderInvestments(){
@@ -900,7 +991,7 @@ async function saveInvestment(){
   try{const result=await persist();resetInvestmentForm();renderInvestments();alert(persistenceFeedback(result,'Investimento'));}catch(e){investments=old;alert(`Não foi possível salvar: ${e.message}`);}
 }
 function editInvestment(id){const x=investments.find(i=>i.id===id);if(!x)return;editingInvestmentId=id;$('investmentName').value=x.name;$('investmentAmount').value=x.amount;$('investmentRate').value=x.rate;$('investmentDate').value=x.date;$('investmentMaturity').value=x.maturity||'';$('investmentType').value=x.type;$('investmentMode').value=x.mode==='fixed'?'principal':x.mode;$('investmentPeriod').value=['daily','weekly','monthly','annual'].includes(x.period)?x.period:'';$('investmentFormTitle').textContent='Editar investimento';$('investmentSave').textContent='Salvar alterações';toggleInvestmentRateFields();$('investmentName').scrollIntoView({behavior:'smooth',block:'center'});}
-async function addInvestmentMovement(id,kind){const item=investments.find(x=>x.id===id);if(!item)return;const raw=prompt(kind==='deposit'?'Valor do novo aporte (R$):':'Valor do resgate (R$):');if(raw===null)return;const value=Number(raw.replace(',','.'));if(!Number.isFinite(value)||value<=0)return alert('Informe um valor maior que zero.');const date=prompt('Data da movimentação (AAAA-MM-DD):',today())||today();if(!validDate(date)||date<item.date)return alert('Informe uma data válida, posterior à aplicação.');if(kind==='withdrawal'&&value>investmentSummary(item).gross)return alert('O resgate não pode superar o saldo bruto estimado.');const old=investments;const updated={...item,movements:[...(item.movements||[]),{id:randomId(),kind,value,date}],updatedAt:Date.now()};investments=investments.map(x=>x.id===id?updated:x);try{const result=await persist();renderInvestments();alert(persistenceFeedback(result,kind==='deposit'?'Aporte':'Resgate'));}catch(e){investments=old;alert(`Não foi possível registrar: ${e.message}`);}}
+async function addInvestmentMovement(id,kind){const item=investments.find(x=>x.id===id);if(!item)return;const raw=prompt(kind==='deposit'?'Valor do novo aporte (R$):':'Valor do resgate (R$):');if(raw===null)return;const value=Number(raw.replace(',','.'));if(!Number.isFinite(value)||value<=0)return alert('Informe um valor maior que zero.');const date=prompt('Data da movimentação (AAAA-MM-DD):',today())||today();if(!validDate(date)||date<item.date||date>today()||(item.maturity&&date>item.maturity))return alert('Informe uma data válida, entre a aplicação e hoje, sem ultrapassar o vencimento.');if(kind==='withdrawal'&&value>investmentSummary(item,date).gross+0.000001)return alert('O resgate não pode superar o saldo bruto disponível na data informada.');const old=investments;const updated={...item,movements:[...(item.movements||[]),{id:randomId(),kind,value,date}],updatedAt:Date.now()};investments=investments.map(x=>x.id===id?updated:x);try{const result=await persist();renderInvestments();alert(persistenceFeedback(result,kind==='deposit'?'Aporte':'Resgate'));}catch(e){investments=old;alert(`Não foi possível registrar: ${e.message}`);}}
 function showInvestmentHistory(id){const item=investments.find(x=>x.id===id);if(!item)return;const lines=investmentMovementHistory(item).map(m=>`${m.kind} · ${dateBR(m.date)} · ${money(m.value)}`);alert(`${item.name}\n\n${lines.join('\n')||'Sem movimentações adicionais.'}`);}
 async function handleInvestmentAction(event){
   const b=event.target.closest('button[data-invest-action]');
