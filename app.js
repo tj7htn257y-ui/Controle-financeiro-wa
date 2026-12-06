@@ -1,7 +1,7 @@
 'use strict';
 
 /*
- * Meu Controle Financeiro — versão 14.2 (capitalização por datas de período e IR regressivo revisados)
+ * Meu Controle Financeiro — versão 14.3 (capitalização efetiva por periodicidade e IR regressivo revisados)
  * Supabase Auth + cofre criptografado + IndexedDB + sincronização Realtime.
  *
  * Compatibilidade do cofre:
@@ -838,12 +838,14 @@ function investmentPeriodDailyRate(item,cdiDailyPercent,periodStart,periodEnd){
        Aplica-se somente o percentual do CDI informado pelo usuário. */
     return (cdiDailyPercent/100)*(Number(item.rate||0)/100);
   }
-  /* A taxa informada é efetiva para o período escolhido. A conversão usa
-     a duração real do período (inclusive meses de 28, 29, 30 ou 31 dias). */
+  /* A taxa informada é efetiva para o período escolhido.
+     Distribuímos a taxa pelos dias reais do período, sem juros sobre juros
+     antes do fechamento. Assim, o percentual informado é atingido no fim
+     do período e só então incorporado ao capital. */
   const periodRate=Number(item.rate||0)/100;
   const days=investmentDays(periodStart,periodEnd);
   if(!Number.isFinite(periodRate)||periodRate<0||days<=0)return 0;
-  return Math.pow(1+periodRate,1/days)-1;
+  return periodRate/days;
 }
 function investmentLotsAtDate(item,asOf=today()){
   const valuationDate=investmentValuationDate(item,asOf);
@@ -932,9 +934,10 @@ function investmentLotsAtDate(item,asOf=today()){
         item,cdiRate,lot.periodStart,lot.nextCapitalizationDate
       );
       if(dailyRate<=0)continue;
-      /* O rendimento cresce diariamente; o capital principal exibido só
-         muda quando a data de fechamento da periodicidade é alcançada. */
-      lot.periodValue=Number(lot.periodValue??lot.value)*(1+dailyRate);
+      /* Acumula juros sobre a base fixa do período. O rendimento acumulado
+         não rende novamente antes da data de capitalização escolhida.
+         No fechamento, lot.value recebe periodValue e inicia novo período. */
+      lot.periodValue=Number(lot.periodValue??lot.value)+Number(lot.value??0)*dailyRate;
     }
   }
 
