@@ -1,7 +1,7 @@
 'use strict';
 
 /*
- * Meu Controle Financeiro — versão 13.4
+ * Meu Controle Financeiro — versão 13.5 (cálculo de investimentos revisado)
  * Supabase Auth + cofre criptografado + IndexedDB + sincronização Realtime.
  *
  * Compatibilidade do cofre:
@@ -780,13 +780,13 @@ function investmentLotsAtDate(item,asOf=today()){
     while(cursor<events.length&&events[cursor].date===key){
       const e=events[cursor++];
       if(e.kind==='deposit'){
-        lots.push({principal:e.value,value:e.value,date:e.date,pendingFactor:1,periodElapsed:0});
+        lots.push({principal:e.value,value:e.value,date:e.date,pendingGain:0,periodElapsed:0});
       }else{
         let remaining=e.value;
         for(const lot of lots){
           if(remaining<=0)break;
           /* Um resgate liquida também o rendimento acumulado no período em curso. */
-          lot.value*=lot.pendingFactor||1;lot.pendingFactor=1;lot.periodElapsed=0;
+          lot.value+=lot.pendingGain||0;lot.pendingGain=0;lot.periodElapsed=0;
           const take=Math.min(lot.value,remaining),ratio=lot.value>0?take/lot.value:0;
           const principalTaken=lot.principal*ratio,gainTaken=Math.max(0,take-principalTaken);
           if(!['lci','lca','poupanca','outro'].includes(item.type))realizedTax+=gainTaken*irRate(investmentDays(lot.date,e.date));
@@ -795,34 +795,37 @@ function investmentLotsAtDate(item,asOf=today()){
       }
     }
     if(key===asOf)break;
-    const weekday=dt.getUTCDay();let daily=0;
+    let daily=0;
     if(item.mode==='cdi'){
-      /* O CDI é divulgado em taxa anual e apropriado em dias úteis.
-         O percentual contratado do CDI é aplicado sobre o fator diário. */
-      if(weekday!==0&&weekday!==6){
-        let annual=investmentRatesCache[key];
-        if(!Number.isFinite(annual)){
-          const prior=Object.keys(investmentRatesCache).filter(k=>/^\d{4}-\d{2}-\d{2}$/.test(k)&&k<=key).sort().pop();
-          annual=prior?investmentRatesCache[prior]:investmentRatesCache.latest;
-        }
-        annual=Number.isFinite(annual)?annual:0;
-        const cdiDaily=Math.pow(1+annual/100,1/252)-1;
-        daily=Math.pow(1+cdiDaily,Number(item.rate||0)/100)-1;
+      /*
+       * A SGS 12 publica o CDI em percentual AO DIA (% a.d.). Não anualizar
+       * nem extrair raiz 252 novamente. Ex.: 0,050788% a.d. a 120% do CDI
+       * corresponde a 0,050788 / 100 * 1,20 = 0,000609456 ao dia útil.
+       * Só usa a observação da própria data: não replica taxa em feriados,
+       * fins de semana ou dias sem divulgação.
+       */
+      const cdiDailyPercent=investmentRatesCache[key];
+      if(Number.isFinite(cdiDailyPercent)){
+        daily=(cdiDailyPercent/100)*(Number(item.rate||0)/100);
       }
     }else{
-      /* A taxa informada representa o rendimento de cada período escolhido.
-         A taxa é convertida em fator diário equivalente apenas para acumular
-         dias parciais; o crédito/capitalização ocorre ao completar o período. */
+      /*
+       * A taxa digitada é a taxa do período selecionado. O rendimento diário
+       * é calculado sobre o capital já creditado; fica pendente e é somado ao
+       * capital somente ao completar o período. Assim, semanal, mensal e
+       * anual realmente têm frequências de capitalização diferentes.
+       */
       const rate=Number(item.rate||0)/100;
-      daily=Math.pow(1+rate,1/periodDays)-1;
+      daily=rate/periodDays;
     }
-    if(daily){
+    if(daily>0){
       for(const lot of lots){
-        lot.pendingFactor=(lot.pendingFactor||1)*(1+daily);
+        lot.pendingGain=(lot.pendingGain||0)+lot.value*daily;
         lot.periodElapsed=(lot.periodElapsed||0)+1;
         if(lot.periodElapsed>=periodDays){
-          lot.value*=lot.pendingFactor;
-          lot.pendingFactor=1;lot.periodElapsed=0;
+          lot.value+=lot.pendingGain;
+          lot.pendingGain=0;
+          lot.periodElapsed=0;
         }
       }
     }
@@ -830,9 +833,18 @@ function investmentLotsAtDate(item,asOf=today()){
   return {lots:lots.filter(l=>l.value>0.000001),realizedTax};
 }
 function investmentGross(item,asOf=today()){
-  const state=investmentLotsAtDate(item,asOf),lots=state.lots,gross=lots.reduce((s,l)=>s+l.value*(l.pendingFactor||1),0),capital=lots.reduce((s,l)=>s+l.principal,0),profit=Math.max(0,gross-capital);let tax=state.realizedTax||0;
-  if(!['lci','lca','poupanca','outro'].includes(item.type))for(const lot of lots)tax+=Math.max(0,lot.value*(lot.pendingFactor||1)-lot.principal)*irRate(investmentDays(lot.date,asOf));
-  return {gross,capital,profit,balance:gross,tax,netProfit:profit-tax,net:gross-tax};
+  const state=investmentLotsAtDate(item,asOf),lots=state.lots;
+  const gross=lots.reduce((sum,lot)=>sum+lot.value+(lot.pendingGain||0),0);
+  const capital=lots.reduce((sum,lot)=>sum+lot.principal,0);
+  const capitalized=lots.reduce((sum,lot)=>sum+lot.value,0);
+  const profit=Math.max(0,gross-capital);let tax=state.realizedTax||0;
+  if(!['lci','lca','poupanca','outro'].includes(item.type)){
+    for(const lot of lots){
+      const lotGross=lot.value+(lot.pendingGain||0);
+      tax+=Math.max(0,lotGross-lot.principal)*irRate(investmentDays(lot.date,asOf));
+    }
+  }
+  return {gross,capital,capitalized,profit,balance:gross,tax,netProfit:profit-tax,net:gross-tax};
 }
 function investmentTax(item,profit,asOf=today()){return investmentGross(item,asOf).tax;}
 function investmentSummary(item){return investmentGross(item);}
@@ -845,7 +857,7 @@ function renderInvestments(){
   $('investmentGross')&&( $('investmentGross').textContent=money(gross-invested));
   $('investmentTax')&&( $('investmentTax').textContent=money(tax));
   $('investmentNet')&&( $('investmentNet').textContent=money(net));
-  $('investmentList').innerHTML=summaries.length?summaries.map(({item,summary})=>`<article class="record"><div class="record-main"><div class="record-title">${escapeHTML(item.name)}</div><small>${investmentTypeLabel(item.type)} · ${item.mode==='cdi'?`${item.rate}% do CDI · apuração ${periodLabel(item.period)}`:`${item.rate}% do valor investido · ${periodLabel(item.period)}`} · Aplicado em ${dateBR(item.date)}</small><small>Capital atual: ${money(summary.capital)} · Rendimento bruto: ${money(summary.profit)}</small><small>IR estimado: ${money(summary.tax)} · Líquido: ${money(summary.net)}</small><span class="status ${item.active?'completed':'pending'}">${item.active?'Ativo':'Encerrado'}</span></div><div class="record-side"><strong>${money(summary.net)}</strong><div class="record-actions"><button class="mini secondary" data-invest-action="deposit" data-id="${escapeHTML(item.id)}">Novo aporte</button><button class="mini secondary" data-invest-action="withdraw" data-id="${escapeHTML(item.id)}">Resgatar</button><button class="mini secondary" data-invest-action="history" data-id="${escapeHTML(item.id)}">Histórico</button><button class="mini secondary" data-invest-action="edit" data-id="${escapeHTML(item.id)}">Editar</button><button class="mini danger" data-invest-action="delete" data-id="${escapeHTML(item.id)}">Excluir</button></div></div></article>`).join(''):'<p class="muted">Nenhum investimento cadastrado.</p>';
+  $('investmentList').innerHTML=summaries.length?summaries.map(({item,summary})=>`<article class="record"><div class="record-main"><div class="record-title">${escapeHTML(item.name)}</div><small>${investmentTypeLabel(item.type)} · ${item.mode==='cdi'?`${item.rate}% do CDI · apuração ${periodLabel(item.period)}`:`${item.rate}% do valor investido · ${periodLabel(item.period)}`} · Aplicado em ${dateBR(item.date)}</small><small>Capital aplicado: ${money(summary.capital)} · Capital já capitalizado: ${money(summary.capitalized)} · Rendimento bruto: ${money(summary.profit)}</small><small>IR estimado: ${money(summary.tax)} · Líquido: ${money(summary.net)}</small><span class="status ${item.active?'completed':'pending'}">${item.active?'Ativo':'Encerrado'}</span></div><div class="record-side"><strong>${money(summary.net)}</strong><div class="record-actions"><button class="mini secondary" data-invest-action="deposit" data-id="${escapeHTML(item.id)}">Novo aporte</button><button class="mini secondary" data-invest-action="withdraw" data-id="${escapeHTML(item.id)}">Resgatar</button><button class="mini secondary" data-invest-action="history" data-id="${escapeHTML(item.id)}">Histórico</button><button class="mini secondary" data-invest-action="edit" data-id="${escapeHTML(item.id)}">Editar</button><button class="mini danger" data-invest-action="delete" data-id="${escapeHTML(item.id)}">Excluir</button></div></div></article>`).join(''):'<p class="muted">Nenhum investimento cadastrado.</p>';
   renderInvestmentReports();
   if(investments.some(x=>x.mode==='cdi')&&!investmentRatesCache.loadedFor){loadInvestmentCDI().then(()=>renderInvestments());}
 }
@@ -872,7 +884,7 @@ function toggleInvestmentRateFields(){
     period.removeAttribute('aria-disabled');
   }
   if($('investmentPeriodHelp'))$('investmentPeriodHelp').textContent=cdi
-    ?'Informe o percentual do CDI (por exemplo, 105%, 110% ou 120%). A periodicidade é independente do CDI: selecione diário, semanal, mensal ou anual. O rendimento é acumulado e capitalizado ao completar cada período escolhido.'
+    ?'Informe o percentual do CDI (por exemplo, 105%, 110% ou 120%). O CDI é apurado diariamente conforme a série do Banco Central; o rendimento acumulado é incorporado ao capital na periodicidade escolhida: diária, semanal, mensal ou anual.'
     :'Informe o percentual sobre o valor investido e escolha a periodicidade correspondente ao seu investimento. A taxa informada vale para cada período e é capitalizada ao final dele.';
 }
 async function saveInvestment(){
