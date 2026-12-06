@@ -1,7 +1,7 @@
 'use strict';
 
 /*
- * Meu Controle Financeiro — versão 14.6 (CDI composto diariamente, periodicidade efetiva e IR regressivo)
+ * Meu Controle Financeiro — versão 14.7 (CDI BCB SGS 12, apuração sem composição dentro do período, IR regressivo)
  * Supabase Auth + cofre criptografado + IndexedDB + sincronização Realtime.
  *
  * Compatibilidade do cofre:
@@ -869,22 +869,32 @@ function investmentPeriodEnd(startDate,period,anchorDay=null,anchorMonth=null){
   return date.toISOString().slice(0,10);
 }
 function investmentPeriodDailyRate(item,cdiDailyPercent,periodStart,periodEnd){
+  /* Taxa diária de ACRÉSCIMO sobre o capital já capitalizado (lot.value),
+     nunca sobre o rendimento ainda não capitalizado do período corrente.
+     É essa regra que faz a apuração (diária/semanal/mensal/anual) mudar o
+     bruto: dentro do período o rendimento acumula de forma linear sobre a
+     base capitalizada; só ao fim do período ele é incorporado ao capital
+     e passa a render no período seguinte. */
   if(item.mode==='cdi'){
     if(!Number.isFinite(cdiDailyPercent)||cdiDailyPercent<0)return 0;
-    /* A SGS 12 informa a taxa CDI diária em percentual.
-       O contrato de 120% do CDI remunera 1,20 vezes a taxa diária
-       publicada (não uma potência do fator diário). */
+    /* BCB SGS 12: a taxa CDI diária é informada em percentual, por dia
+       útil, já publicada. O contrato de 120% do CDI remunera 1,20 vezes
+       a taxa diária publicada (não uma potência do fator diário).
+       Dias sem taxa publicada (fim de semana/feriado) rendem zero aqui:
+       nenhuma taxa é inventada. */
     const multiplier=Number(item.rate||0)/100;
     if(!Number.isFinite(multiplier)||multiplier<0)return 0;
     return (cdiDailyPercent*multiplier)/100;
   }
-  /* A taxa do usuário é efetiva para o período selecionado. Convertemos
-     para uma taxa diária equivalente, de modo que a composição diária
-     alcance exatamente a taxa informada ao fim do período. */
+  /* Modo fixo/principal: a taxa do usuário é efetiva para o período
+     selecionado e é apropriada de forma linear (pro-rata) dentro dele:
+     taxa_do_período × dias_corridos / dias_totais_do_período.
+     Ao fim do período o rendimento total é exatamente a taxa informada,
+     sem composição diária dentro do período. */
   const periodRate=Number(item.rate||0)/100;
   const days=investmentDays(periodStart,periodEnd);
   if(!Number.isFinite(periodRate)||periodRate<0||days<=0)return 0;
-  return Math.pow(1+periodRate,1/days)-1;
+  return periodRate/days;
 }
 function investmentLotsAtDate(item,asOf=today()){
   const valuationDate=investmentValuationDate(item,asOf);
@@ -911,6 +921,7 @@ function investmentLotsAtDate(item,asOf=today()){
           principal:event.value,
           value:event.value,
           periodValue:event.value,
+          periodAccrued:0,
           date:event.date,
           periodStart:event.date,
           periodAnchorDay:anchorDay,
@@ -927,6 +938,7 @@ function investmentLotsAtDate(item,asOf=today()){
            acumulado até a véspera do resgate no saldo resgatável. */
         lot.value=Number(lot.periodValue??lot.value);
         lot.periodValue=lot.value;
+        lot.periodAccrued=0;
         lot.periodStart=event.date;
         const [eventYear,eventMonth,eventDay]=event.date.split('-').map(Number);
         lot.periodAnchorDay=eventDay;
@@ -943,6 +955,7 @@ function investmentLotsAtDate(item,asOf=today()){
         }
         lot.value-=take;
         lot.periodValue=lot.value;
+        lot.periodAccrued=0;
         lot.principal-=principalTaken;
         remaining-=take;
       }
@@ -955,13 +968,20 @@ function investmentLotsAtDate(item,asOf=today()){
        mas não acrescenta rendimento de um dia que ainda não terminou. */
     for(const lot of lots){
       if(lot.value<=0)continue;
-      if(key>=lot.nextCapitalizationDate){
+      /* while (e não if): garante que todos os períodos vencidos até hoje
+         sejam capitalizados, mesmo que mais de um tenha vencido. */
+      let capGuard=0;
+      while(key>=lot.nextCapitalizationDate&&capGuard++<10000){
+        const nextStart=lot.nextCapitalizationDate;
         lot.value=Number(lot.periodValue??lot.value);
         lot.periodValue=lot.value;
-        lot.periodStart=lot.nextCapitalizationDate;
-        lot.nextCapitalizationDate=investmentPeriodEnd(
+        lot.periodAccrued=0;
+        lot.periodStart=nextStart;
+        const nextEnd=investmentPeriodEnd(
           lot.periodStart,item.period,lot.periodAnchorDay,lot.periodAnchorMonth
         );
+        if(!validDate(nextEnd)||nextEnd<=lot.periodStart)break;
+        lot.nextCapitalizationDate=nextEnd;
       }
     }
     if(key===valuationDate)break;
@@ -973,10 +993,27 @@ function investmentLotsAtDate(item,asOf=today()){
         item,cdiRate,lot.periodStart,lot.nextCapitalizationDate
       );
       if(dailyRate<=0)continue;
-      /* O saldo do período recebe o fator diário. O capital principal só é
-         atualizado em nextCapitalizationDate, respeitando a periodicidade
-         escolhida sem perder a composição diária do CDI. */
-      lot.periodValue=Number(lot.periodValue??lot.value)*(1+dailyRate);
+      /* CORREÇÃO (BCB SGS 12 + apuração): o rendimento do dia é calculado
+         SOBRE O CAPITAL JÁ CAPITALIZADO (lot.value), e SOMADO ao rendimento
+         acumulado do período corrente — nunca composto sobre esse rendimento
+         ainda não capitalizado. Antes era periodValue *= (1+dailyRate), o
+         que compunha diariamente dentro do período e fazia a apuração
+         (diária/mensal/anual) dar sempre o mesmo bruto.
+         - CDI: periodAccrued += value × taxa_CDI_do_dia × % do CDI.
+           A soma das taxas do BCB no período, aplicada à base
+           capitalizada, é o rendimento do período (B3 Caderno de Fórmulas:
+           fator acumulado = produto dos fatores diários; com apuração
+           diária o produto é aplicado dia a dia; com apuração mais longa
+           a soma diária sobre a base capitalizada é a apropriação do
+           período, capitalizada só no vencimento do período).
+         - Fixo: periodAccrued += value × taxa_do_período / dias_do_período
+           (pro-rata linear; ao fim do período, exatamente a taxa).
+         periodValue (bruto do lote) = value (capitalizado) + periodAccrued.
+         A data da aplicação conta (a taxa do dia da aplicação é aplicada,
+         pois o loop só para na data da avaliação); a data da avaliação não
+         conta (o break acima impede aplicar a taxa desse dia). */
+      lot.periodAccrued=Number(lot.periodAccrued||0)+Number(lot.value)*dailyRate;
+      lot.periodValue=Number(lot.value)+Number(lot.periodAccrued);
     }
   }
 
@@ -989,6 +1026,10 @@ function investmentGross(item,asOf=today()){
   const valuationDate=investmentValuationDate(item,asOf);
   const state=investmentLotsAtDate(item,valuationDate);
   const lots=state.lots;
+  /* Consistência: periodValue = value (capitalizado) + periodAccrued, logo
+     gross = capitalized + rendimento_acumulado_no_período_corrente.
+     profit = gross - capital_aplicado (principal); capitalized NÃO é
+     somado ao profit — somar os dois contaria o rendimento duas vezes. */
   const gross=lots.reduce((sum,lot)=>sum+Number(lot.periodValue??lot.value),0);
   const capital=lots.reduce((sum,lot)=>sum+lot.principal,0);
   const capitalized=lots.reduce((sum,lot)=>sum+lot.value,0);
@@ -1114,7 +1155,7 @@ function toggleInvestmentRateFields(){
     period.removeAttribute('aria-disabled');
   }
   if($('investmentPeriodHelp'))$('investmentPeriodHelp').textContent=cdi
-    ?'Informe o percentual do CDI (por exemplo, 105%, 110% ou 120%). O CDI é apurado diariamente conforme a série do Banco Central; o rendimento acumulado é incorporado ao capital na periodicidade escolhida: diária, semanal, mensal ou anual.'
+    ?'Informe o percentual do CDI (por exemplo, 105%, 110% ou 120%). O CDI segue a série diária do Banco Central (SGS 12): dentro de cada período o rendimento acumula sobre o capital já capitalizado, sem compor sobre o rendimento do período corrente, e é incorporado ao capital na periodicidade escolhida: diária, semanal, mensal ou anual.'
     :'Informe o percentual sobre o valor investido e escolha a periodicidade correspondente ao seu investimento. A taxa informada vale para cada período e é capitalizada ao final dele.';
 }
 async function saveInvestment(){
