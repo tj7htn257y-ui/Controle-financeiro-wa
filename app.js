@@ -1,7 +1,7 @@
 'use strict';
 
 /*
- * Meu Controle Financeiro — versão 14.7 (CDI BCB SGS 12, apuração sem composição dentro do período, IR regressivo)
+ * Meu Controle Financeiro — versão 14.8 (CDI BCB SGS 12, apuração sem composição dentro do período, IR regressivo, coerência capital/bruto/IR/líquido)
  * Supabase Auth + cofre criptografado + IndexedDB + sincronização Realtime.
  *
  * Compatibilidade do cofre:
@@ -1026,13 +1026,23 @@ function investmentGross(item,asOf=today()){
   const valuationDate=investmentValuationDate(item,asOf);
   const state=investmentLotsAtDate(item,valuationDate);
   const lots=state.lots;
-  /* Consistência: periodValue = value (capitalizado) + periodAccrued, logo
-     gross = capitalized + rendimento_acumulado_no_período_corrente.
-     profit = gross - capital_aplicado (principal); capitalized NÃO é
-     somado ao profit — somar os dois contaria o rendimento duas vezes. */
+  /* Coerência entre as quatro informações exibidas (versão 14.8):
+     - Capital aplicado (capital) = principal ainda aplicado.
+     - Capital bruto capitalizado (capitalized) = capital + rendimento bruto.
+     - Rendimento bruto acumulado (profit) = capitalized - capital.
+     - Líquido (net) = capitalized - IR estimado; rendimento líquido
+       (netProfit) = profit - IR estimado.
+     Por isso capitalized É o gross, nunca a base interna de cálculo.
+     A base interna (baseCapitalizada = soma de lot.value) só serve para
+     calcular o rendimento do período corrente — ela só incorpora o
+     rendimento na data de apuração — e NÃO é exibida como capitalizado,
+     porque exibi-la quebrava as identidades acima: capital + profit
+     não batia com o capitalizado, e capitalizado - IR não batia com o
+     líquido. periodValue = value (base) + periodAccrued. */
   const gross=lots.reduce((sum,lot)=>sum+Number(lot.periodValue??lot.value),0);
   const capital=lots.reduce((sum,lot)=>sum+lot.principal,0);
-  const capitalized=lots.reduce((sum,lot)=>sum+lot.value,0);
+  const baseCapitalizada=lots.reduce((sum,lot)=>sum+lot.value,0);
+  const capitalized=gross;
   const profit=Math.max(0,gross-capital);
 
   /*
@@ -1050,7 +1060,7 @@ function investmentGross(item,asOf=today()){
     }
   }
   return {
-    gross,capital,capitalized,profit,balance:gross,
+    gross,capital,capitalized,baseCapitalizada,profit,balance:gross,
     tax,realizedTax:state.realizedTax||0,
     netProfit:profit-tax,net:gross-tax
   };
@@ -1070,7 +1080,7 @@ function renderInvestments(){
   $('investmentTax')&&( $('investmentTax').textContent=money(tax));
   $('investmentRealizedTax')&&( $('investmentRealizedTax').textContent=money(realizedTax));
   $('investmentNet')&&( $('investmentNet').textContent=money(net));
-  $('investmentList').innerHTML=summaries.length?summaries.map(({item,summary})=>`<article class="record"><div class="record-main"><div class="record-title">${escapeHTML(item.name)}</div><small>${investmentTypeLabel(item.type)} · ${item.mode==='cdi'?`${item.rate}% do CDI · apuração ${periodLabel(item.period)}`:`${item.rate}% do valor investido · ${periodLabel(item.period)}`} · Aplicado em ${dateBR(item.date)}</small><small>Capital aplicado: ${money(summary.capital)} · Capital já capitalizado: ${money(summary.capitalized)} · Rendimento bruto: ${money(summary.profit)}</small><small>IR estimado sobre saldo aplicado: ${money(summary.tax)} · IR apurado em resgates: ${money(summary.realizedTax)} · Líquido: ${money(summary.net)}</small><span class="status ${item.active?'completed':'pending'}">${item.active?'Ativo':'Encerrado'}</span></div><div class="record-side"><strong>${money(summary.net)}</strong><div class="record-actions"><button class="mini secondary" data-invest-action="deposit" data-id="${escapeHTML(item.id)}">Novo aporte</button><button class="mini secondary" data-invest-action="withdraw" data-id="${escapeHTML(item.id)}">Resgatar</button><button class="mini secondary" data-invest-action="history" data-id="${escapeHTML(item.id)}">Histórico</button><button class="mini secondary" data-invest-action="edit" data-id="${escapeHTML(item.id)}">Editar</button><button class="mini danger" data-invest-action="delete" data-id="${escapeHTML(item.id)}">Excluir</button></div></div></article>`).join(''):'<p class="muted">Nenhum investimento cadastrado.</p>';
+  $('investmentList').innerHTML=summaries.length?summaries.map(({item,summary})=>`<article class="record"><div class="record-main"><div class="record-title">${escapeHTML(item.name)}</div><small>${investmentTypeLabel(item.type)} · ${item.mode==='cdi'?`${item.rate}% do CDI · apuração ${periodLabel(item.period)}`:`${item.rate}% do valor investido · ${periodLabel(item.period)}`} · Aplicado em ${dateBR(item.date)}</small><small>Capital aplicado: ${money(summary.capital)} · Capital bruto capitalizado: ${money(summary.capitalized)} · Rendimento bruto: ${money(summary.profit)}</small><small>IR estimado sobre saldo aplicado: ${money(summary.tax)} · Rendimento líquido: ${money(summary.netProfit)} · IR apurado em resgates: ${money(summary.realizedTax)} · Líquido: ${money(summary.net)}</small><span class="status ${item.active?'completed':'pending'}">${item.active?'Ativo':'Encerrado'}</span></div><div class="record-side"><strong>${money(summary.net)}</strong><div class="record-actions"><button class="mini secondary" data-invest-action="deposit" data-id="${escapeHTML(item.id)}">Novo aporte</button><button class="mini secondary" data-invest-action="withdraw" data-id="${escapeHTML(item.id)}">Resgatar</button><button class="mini secondary" data-invest-action="history" data-id="${escapeHTML(item.id)}">Histórico</button><button class="mini secondary" data-invest-action="edit" data-id="${escapeHTML(item.id)}">Editar</button><button class="mini danger" data-invest-action="delete" data-id="${escapeHTML(item.id)}">Excluir</button></div></div></article>`).join(''):'<p class="muted">Nenhum investimento cadastrado.</p>';
   renderInvestmentReports();
   const cdiStatus=$('investmentCdiStatus');
   if(cdiStatus){
