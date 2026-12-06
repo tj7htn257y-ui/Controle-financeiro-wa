@@ -460,7 +460,8 @@
         <div class="stats">
           <div class="stat"><span class="muted">Capital aplicado líquido</span><strong id="investmentTotal">R$ 0,00</strong></div>
           <div class="stat"><span class="muted">Rendimento bruto</span><strong id="investmentGross" class="amount in">R$ 0,00</strong></div>
-          <div class="stat"><span class="muted">IR estimado</span><strong id="investmentTax">R$ 0,00</strong></div>
+          <div class="stat"><span class="muted">IR estimado (saldo aplicado)</span><strong id="investmentTax">R$ 0,00</strong></div>
+          <div class="stat"><span class="muted">IR apurado em resgates</span><strong id="investmentRealizedTax">R$ 0,00</strong></div>
           <div class="stat"><span class="muted">Saldo líquido</span><strong id="investmentNet">R$ 0,00</strong></div>
         </div>
         <p class="muted">Estimativas informativas. O resultado real pode variar conforme regras do produto, taxas, datas de crédito, carência, mercado e tributação do título.</p>
@@ -529,6 +530,7 @@
 
       <div class="card">
         <h2>Investimentos cadastrados</h2>
+        <p id="investmentCdiStatus" class="muted hidden" role="status" aria-live="polite"></p>
         <div id="investmentList"></div>
       </div>
 
