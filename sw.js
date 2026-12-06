@@ -1,9 +1,9 @@
 'use strict';
 
-/* Meu Controle Financeiro — Service Worker v13.7
+/* Meu Controle Financeiro — Service Worker v13.8
    Cache dos arquivos do app; não intercepta chamadas externas ao Supabase. */
 
-const CACHE_NAME = 'mcf-offline-v13-7';
+const CACHE_NAME = 'mcf-offline-v13-8';
 const SCOPE_URL = new URL(self.registration.scope);
 const SCOPE_PATH = SCOPE_URL.pathname;
 const CORE_FILES = ['./index.html','./app.js','./manifest.json'];
