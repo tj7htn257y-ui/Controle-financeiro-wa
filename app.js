@@ -871,13 +871,12 @@ function investmentPeriodEnd(startDate,period,anchorDay=null,anchorMonth=null){
 function investmentPeriodDailyRate(item,cdiDailyPercent,periodStart,periodEnd){
   if(item.mode==='cdi'){
     if(!Number.isFinite(cdiDailyPercent)||cdiDailyPercent<0)return 0;
-    /* SGS 12 publica CDI em % ao dia. Para remunerar a 100% do CDI,
-       usa-se o próprio fator diário. Para outros percentuais, aplica-se
-       a potência contratada ao fator, evitando tratar juros compostos
-       como simples multiplicação da taxa. */
+    /* A SGS 12 informa a taxa CDI diária em percentual.
+       O contrato de 120% do CDI remunera 1,20 vezes a taxa diária
+       publicada (não uma potência do fator diário). */
     const multiplier=Number(item.rate||0)/100;
     if(!Number.isFinite(multiplier)||multiplier<0)return 0;
-    return Math.pow(1+cdiDailyPercent/100,multiplier)-1;
+    return (cdiDailyPercent*multiplier)/100;
   }
   /* A taxa do usuário é efetiva para o período selecionado. Convertemos
      para uma taxa diária equivalente, de modo que a composição diária
