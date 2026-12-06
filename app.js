@@ -1,7 +1,7 @@
 'use strict';
 
 /*
- * Meu Controle Financeiro — versão 13.5
+ * Meu Controle Financeiro — versão 13.4
  * Supabase Auth + cofre criptografado + IndexedDB + sincronização Realtime.
  *
  * Compatibilidade do cofre:
@@ -755,7 +755,7 @@ function investmentPrincipal(item){return investmentDeposits(item).reduce((s,m)=
 function investmentDays(a,b){return Math.max(0,Math.floor((new Date(`${b}T12:00:00Z`)-new Date(`${a}T12:00:00Z`))/86400000));}
 function irRate(days){return days<=180?0.225:days<=360?0.20:days<=720?0.175:0.15;}
 async function loadInvestmentCDI(){
-  const start=investments.filter(x=>x.mode==='cdi').map(x=>x.date).sort()[0];
+  const start=investments.filter(x=>x.mode==='cdi'||x.mode==='fixed').map(x=>x.date).sort()[0];
   if(!start||investmentRatesCache.loadedFor===start)return;
   const [y,m,d]=start.split('-');const [ey,em,ed]=today().split('-');
   const url=`https://api.bcb.gov.br/dados/serie/bcdata.sgs.12/dados?formato=json&dataInicial=${d}/${m}/${y}&dataFinal=${ed}/${em}/${ey}`;
@@ -771,7 +771,15 @@ function investmentLotsAtDate(item,asOf=today()){
     const weekday=dt.getUTCDay();let daily=0;
     if(item.mode==='cdi'){
       if(weekday!==0&&weekday!==6){let annual=investmentRatesCache[key];if(!Number.isFinite(annual)){const prior=Object.keys(investmentRatesCache).filter(k=>/^\d{4}-\d{2}-\d{2}$/.test(k)&&k<=key).sort().pop();annual=prior?investmentRatesCache[prior]:investmentRatesCache.latest;}annual=Number.isFinite(annual)?annual:0;const base=Math.pow(1+annual/100,1/252)-1;daily=Math.pow(1+base,Number(item.rate||100)/100)-1;}
-    }else{const r=Number(item.rate||0)/100;const period=['daily','monthly','annual'].includes(item.period)?item.period:'annual';daily=period==='daily'?r:period==='monthly'?Math.pow(1+r,1/30)-1:Math.pow(1+r,1/365)-1;}
+    }else{
+      /* Forma "percentual do valor investido": a taxa informada é aplicada
+         conforme a periodicidade escolhida. A conversão para fator diário
+         equivalente permite acumular corretamente períodos parciais. */
+      const r=Number(item.rate||0)/100;
+      const period=['daily','weekly','monthly','annual'].includes(item.period)?item.period:'daily';
+      const divisor=period==='daily'?1:period==='weekly'?7:period==='monthly'?30:365;
+      daily=Math.pow(1+r,1/divisor)-1;
+    }
     if(daily)for(const lot of lots)lot.value*=1+daily;
   }
   return {lots:lots.filter(l=>l.value>0.000001),realizedTax};
@@ -792,12 +800,12 @@ function renderInvestments(){
   $('investmentGross')&&( $('investmentGross').textContent=money(gross-invested));
   $('investmentTax')&&( $('investmentTax').textContent=money(tax));
   $('investmentNet')&&( $('investmentNet').textContent=money(net));
-  $('investmentList').innerHTML=summaries.length?summaries.map(({item,summary})=>`<article class="record"><div class="record-main"><div class="record-title">${escapeHTML(item.name)}</div><small>${investmentTypeLabel(item.type)} · ${item.mode==='cdi'?`${item.rate}% do CDI · rendimento diário (dias úteis)`:`${item.rate}% ${periodLabel(item.period)}`} · Aplicado em ${dateBR(item.date)}</small><small>Capital atual: ${money(summary.capital)} · Rendimento bruto: ${money(summary.profit)}</small><small>IR estimado: ${money(summary.tax)} · Líquido: ${money(summary.net)}</small><span class="status ${item.active?'completed':'pending'}">${item.active?'Ativo':'Encerrado'}</span></div><div class="record-side"><strong>${money(summary.net)}</strong><div class="record-actions"><button class="mini secondary" data-invest-action="deposit" data-id="${escapeHTML(item.id)}">Novo aporte</button><button class="mini secondary" data-invest-action="withdraw" data-id="${escapeHTML(item.id)}">Resgatar</button><button class="mini secondary" data-invest-action="history" data-id="${escapeHTML(item.id)}">Histórico</button><button class="mini secondary" data-invest-action="edit" data-id="${escapeHTML(item.id)}">Editar</button><button class="mini danger" data-invest-action="delete" data-id="${escapeHTML(item.id)}">Excluir</button></div></div></article>`).join(''):'<p class="muted">Nenhum investimento cadastrado.</p>';
+  $('investmentList').innerHTML=summaries.length?summaries.map(({item,summary})=>`<article class="record"><div class="record-main"><div class="record-title">${escapeHTML(item.name)}</div><small>${investmentTypeLabel(item.type)} · ${item.mode==='cdi'?`${item.rate}% do CDI · apuração ${periodLabel(item.period)}`:`${item.rate}% do valor investido · ${periodLabel(item.period)}`} · Aplicado em ${dateBR(item.date)}</small><small>Capital atual: ${money(summary.capital)} · Rendimento bruto: ${money(summary.profit)}</small><small>IR estimado: ${money(summary.tax)} · Líquido: ${money(summary.net)}</small><span class="status ${item.active?'completed':'pending'}">${item.active?'Ativo':'Encerrado'}</span></div><div class="record-side"><strong>${money(summary.net)}</strong><div class="record-actions"><button class="mini secondary" data-invest-action="deposit" data-id="${escapeHTML(item.id)}">Novo aporte</button><button class="mini secondary" data-invest-action="withdraw" data-id="${escapeHTML(item.id)}">Resgatar</button><button class="mini secondary" data-invest-action="history" data-id="${escapeHTML(item.id)}">Histórico</button><button class="mini secondary" data-invest-action="edit" data-id="${escapeHTML(item.id)}">Editar</button><button class="mini danger" data-invest-action="delete" data-id="${escapeHTML(item.id)}">Excluir</button></div></div></article>`).join(''):'<p class="muted">Nenhum investimento cadastrado.</p>';
   renderInvestmentReports();
   if(investments.some(x=>x.mode==='cdi')&&!investmentRatesCache.loadedFor){loadInvestmentCDI().then(()=>renderInvestments());}
 }
 function investmentTypeLabel(t){return ({cdb:'CDB',lci:'LCI',lca:'LCA',tesouro:'Tesouro Direto',poupanca:'Poupança',outro:'Outro'})[t]||'Outro';}
-function periodLabel(p){return ({daily:'ao dia',monthly:'ao mês',annual:'ao ano'})[p]||'ao ano';}
+function periodLabel(p){return ({daily:'diária',weekly:'semanal',monthly:'mensal',annual:'anual'})[p]||'não definida';}
 function renderInvestmentReports(){
   const box=$('investmentReport');if(!box)return;
   const selected=$('investmentReportMonth')?.value||currentMonth();
@@ -805,41 +813,36 @@ function renderInvestmentReports(){
   investments.forEach(item=>{const monthStart=`${selected}-01`;const [yy,mm]=selected.split('-').map(Number);const monthEnd=new Date(Date.UTC(yy,mm,0)).toISOString().slice(0,10);const start=item.date>monthStart?item.date:monthStart;const end=today()<monthEnd?today():monthEnd;if(start>end)return;const a=investmentGross(item,start),b=investmentGross(item,end);rows.push({name:item.name,profit:b.gross-a.gross});});
   box.innerHTML=rows.length?rows.map(x=>`<div class="record"><div class="record-main">${escapeHTML(x.name)}</div><strong>${money(x.profit)}</strong></div>`).join(''):'<p class="muted">Sem movimentação de rendimento neste mês.</p>';
 }
-function resetInvestmentForm(){editingInvestmentId=null;['investmentName','investmentAmount','investmentRate','investmentDate','investmentMaturity'].forEach(id=>{if($(id))$(id).value='';});if($('investmentDate'))$('investmentDate').value=today();if($('investmentType'))$('investmentType').value='cdb';if($('investmentMode'))$('investmentMode').value='fixed';if($('investmentPeriod'))$('investmentPeriod').value='annual';if($('investmentRate'))$('investmentRate').value='100';if($('investmentFormTitle'))$('investmentFormTitle').textContent='Novo investimento';if($('investmentSave'))$('investmentSave').textContent='Cadastrar investimento';toggleInvestmentRateFields();}
+function resetInvestmentForm(){editingInvestmentId=null;['investmentName','investmentAmount','investmentRate','investmentDate','investmentMaturity'].forEach(id=>{if($(id))$(id).value='';});if($('investmentDate'))$('investmentDate').value=today();if($('investmentType'))$('investmentType').value='cdb';if($('investmentMode'))$('investmentMode').value='';if($('investmentPeriod'))$('investmentPeriod').value='';if($('investmentRate'))$('investmentRate').value='';if($('investmentFormTitle'))$('investmentFormTitle').textContent='Novo investimento';if($('investmentSave'))$('investmentSave').textContent='Cadastrar investimento';toggleInvestmentRateFields();}
 function toggleInvestmentRateFields(){
   const cdi=$('investmentMode')?.value==='cdi';
   const wrap=$('investmentPeriodWrap');
   const period=$('investmentPeriod');
-  if($('investmentRateLabel'))$('investmentRateLabel').textContent=cdi?'Percentual do CDI (%)':'Taxa de rendimento (%)';
-
-  /* O campo fica sempre visível. A periodicidade é selecionável para taxa fixa.
-     O CDI oficial é uma referência diária em dias úteis e, por isso, não pode
-     ser tratado como uma taxa mensal/anual informada pelo usuário. */
+  if($('investmentRateLabel'))$('investmentRateLabel').textContent=cdi
+    ?'Percentual do CDI (%)'
+    :'Percentual do valor investido (%)';
   if(wrap){wrap.classList.remove('hidden');wrap.style.display='block';}
   if(period){
-    if(cdi){
-      period.value='daily';
-      period.disabled=true;
-      period.setAttribute('aria-disabled','true');
-    }else{
-      period.disabled=false;
-      period.removeAttribute('aria-disabled');
-    }
+    period.disabled=false;
+    period.removeAttribute('aria-disabled');
   }
   if($('investmentPeriodHelp'))$('investmentPeriodHelp').textContent=cdi
-    ?'No modo CDI, o rendimento é diário e acompanha a taxa oficial do Banco Central em dias úteis. Para escolher rendimento diário, mensal ou anual, selecione “Taxa fixa informada”.'
-    :'Escolha a periodicidade correspondente à taxa informada: diária, mensal ou anual. O sistema converte a taxa para um equivalente diário e acumula o rendimento durante o período da aplicação.';
+    ?'Informe o percentual do CDI (por exemplo, 105%, 110% ou 120%). A periodicidade é uma escolha independente: selecione diário, semanal, mensal ou anual conforme as condições do seu investimento. Nenhuma periodicidade é presumida.'
+    :'Informe o percentual sobre o valor investido e escolha a periodicidade correspondente ao seu investimento. Nenhuma periodicidade é presumida.';
 }
 async function saveInvestment(){
   const name=$('investmentName').value.trim(),amount=Number($('investmentAmount').value),rate=Number($('investmentRate').value),date=$('investmentDate').value,type=$('investmentType').value,mode=$('investmentMode').value,period=$('investmentPeriod').value,maturity=$('investmentMaturity').value||null;
-  if(!name||!Number.isFinite(amount)||amount<=0||!Number.isFinite(rate)||rate<0||!validDate(date))return alert('Preencha nome, valor, taxa e data corretamente.');
+  if(!name||!$('investmentRate').value.trim()||!Number.isFinite(amount)||amount<=0||!Number.isFinite(rate)||rate<0||!validDate(date))return alert('Preencha nome, valor, taxa e data corretamente.');
+  if(!['cdi','principal'].includes(mode))return alert('Escolha a forma de rendimento: percentual do CDI ou percentual do valor investido.');
+  if(!['daily','weekly','monthly','annual'].includes(period))return alert('Escolha a periodicidade do cálculo do lucro: diário, semanal, mensal ou anual.');
   if(maturity&&(!validDate(maturity)||maturity<date))return alert('A data de vencimento deve ser igual ou posterior à aplicação.');
   const old=investments,existing=editingInvestmentId?investments.find(x=>x.id===editingInvestmentId):null;
-  const item={id:existing?.id||randomId(),name,amount,type,mode,rate,period,date,maturity,active:true,movements:existing?.movements||[],updatedAt:Date.now()};
+  const normalizedMode=mode==='fixed'?'principal':mode;
+  const item={id:existing?.id||randomId(),name,amount,type,mode:normalizedMode,rate,period,date,maturity,active:true,movements:existing?.movements||[],updatedAt:Date.now()};
   investments=existing?investments.map(x=>x.id===existing.id?item:x):[...investments,item];
   try{const result=await persist();resetInvestmentForm();renderInvestments();alert(persistenceFeedback(result,'Investimento'));}catch(e){investments=old;alert(`Não foi possível salvar: ${e.message}`);}
 }
-function editInvestment(id){const x=investments.find(i=>i.id===id);if(!x)return;editingInvestmentId=id;$('investmentName').value=x.name;$('investmentAmount').value=x.amount;$('investmentRate').value=x.rate;$('investmentDate').value=x.date;$('investmentMaturity').value=x.maturity||'';$('investmentType').value=x.type;$('investmentMode').value=x.mode;$('investmentPeriod').value=x.period;$('investmentFormTitle').textContent='Editar investimento';$('investmentSave').textContent='Salvar alterações';toggleInvestmentRateFields();$('investmentName').scrollIntoView({behavior:'smooth',block:'center'});}
+function editInvestment(id){const x=investments.find(i=>i.id===id);if(!x)return;editingInvestmentId=id;$('investmentName').value=x.name;$('investmentAmount').value=x.amount;$('investmentRate').value=x.rate;$('investmentDate').value=x.date;$('investmentMaturity').value=x.maturity||'';$('investmentType').value=x.type;$('investmentMode').value=x.mode==='fixed'?'principal':x.mode;$('investmentPeriod').value=['daily','weekly','monthly','annual'].includes(x.period)?x.period:'';$('investmentFormTitle').textContent='Editar investimento';$('investmentSave').textContent='Salvar alterações';toggleInvestmentRateFields();$('investmentName').scrollIntoView({behavior:'smooth',block:'center'});}
 async function addInvestmentMovement(id,kind){const item=investments.find(x=>x.id===id);if(!item)return;const raw=prompt(kind==='deposit'?'Valor do novo aporte (R$):':'Valor do resgate (R$):');if(raw===null)return;const value=Number(raw.replace(',','.'));if(!Number.isFinite(value)||value<=0)return alert('Informe um valor maior que zero.');const date=prompt('Data da movimentação (AAAA-MM-DD):',today())||today();if(!validDate(date)||date<item.date)return alert('Informe uma data válida, posterior à aplicação.');if(kind==='withdrawal'&&value>investmentSummary(item).gross)return alert('O resgate não pode superar o saldo bruto estimado.');const old=investments;const updated={...item,movements:[...(item.movements||[]),{id:randomId(),kind,value,date}],updatedAt:Date.now()};investments=investments.map(x=>x.id===id?updated:x);try{const result=await persist();renderInvestments();alert(persistenceFeedback(result,kind==='deposit'?'Aporte':'Resgate'));}catch(e){investments=old;alert(`Não foi possível registrar: ${e.message}`);}}
 function showInvestmentHistory(id){const item=investments.find(x=>x.id===id);if(!item)return;const lines=investmentMovementHistory(item).map(m=>`${m.kind} · ${dateBR(m.date)} · ${money(m.value)}`);alert(`${item.name}\n\n${lines.join('\n')||'Sem movimentações adicionais.'}`);}
 async function handleInvestmentAction(event){
