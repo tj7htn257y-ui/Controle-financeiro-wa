@@ -27,9 +27,7 @@
       --yellow:#f5ca75;
     }
 
-    * {
-      box-sizing:border-box;
-    }
+    * { box-sizing:border-box; }
 
     body {
       margin:0;
@@ -39,24 +37,10 @@
       padding:env(safe-area-inset-top) 16px calc(24px + env(safe-area-inset-bottom));
     }
 
-    header {
-      padding:22px 4px 14px;
-    }
-
-    h1 {
-      font-size:25px;
-      margin:0 0 5px;
-    }
-
-    h2 {
-      font-size:17px;
-      margin:0 0 14px;
-    }
-
-    .muted {
-      color:var(--muted);
-      font-size:13px;
-    }
+    header { padding:22px 4px 14px; }
+    h1 { font-size:25px; margin:0 0 5px; }
+    h2 { font-size:17px; margin:0 0 14px; }
+    .muted { color:var(--muted); font-size:13px; }
 
     .card {
       background:var(--panel);
@@ -66,29 +50,10 @@
       margin:12px 0;
     }
 
-    .balance {
-      font-size:32px;
-      font-weight:750;
-      margin:7px 0;
-    }
-
-    .stats {
-      display:grid;
-      grid-template-columns:1fr 1fr;
-      gap:10px;
-    }
-
-    .stat {
-      background:var(--panel2);
-      border-radius:13px;
-      padding:13px;
-    }
-
-    .stat strong {
-      display:block;
-      font-size:19px;
-      margin-top:6px;
-    }
+    .balance { font-size:32px; font-weight:750; margin:7px 0; }
+    .stats { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+    .stat { background:var(--panel2); border-radius:13px; padding:13px; }
+    .stat strong { display:block; font-size:19px; margin-top:6px; }
 
     input,select,button {
       font:inherit;
@@ -101,26 +66,10 @@
       min-height:44px;
     }
 
-    button {
-      background:#267b50;
-      border:0;
-      font-weight:650;
-      cursor:pointer;
-    }
-
-    button.secondary {
-      background:var(--panel2);
-      border:1px solid var(--line);
-    }
-
-    button.danger {
-      background:#713d3d;
-    }
-
-    button:disabled {
-      opacity:.55;
-      cursor:not-allowed;
-    }
+    button { background:#267b50; border:0; font-weight:650; cursor:pointer; }
+    button.secondary { background:var(--panel2); border:1px solid var(--line); }
+    button.danger { background:#713d3d; }
+    button:disabled { opacity:.55; cursor:not-allowed; }
 
     label {
       display:block;
@@ -129,24 +78,10 @@
       margin:11px 0 6px;
     }
 
-    .formgrid {
-      display:grid;
-      grid-template-columns:1fr 1fr;
-      gap:10px;
-    }
-
-    .hidden {
-      display:none!important;
-    }
-
-    #lock {
-      max-width:480px;
-      margin:8vh auto;
-    }
-
-    .center {
-      text-align:center;
-    }
+    .formgrid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+    .hidden { display:none!important; }
+    #lock { max-width:480px; margin:8vh auto; }
+    .center { text-align:center; }
 
     nav {
       display:grid;
@@ -159,16 +94,8 @@
       z-index:3;
     }
 
-    nav button {
-      padding:10px 4px;
-      font-size:12px;
-      min-height:43px;
-    }
-
-    nav button.active {
-      background:#267b50;
-      outline:1px solid #69d39a;
-    }
+    nav button { padding:10px 4px; font-size:12px; min-height:43px; }
+    nav button.active { background:#267b50; outline:1px solid #69d39a; }
 
     footer {
       text-align:center;
@@ -177,24 +104,10 @@
       padding:22px;
     }
 
-    #lockMsg {
-      overflow-wrap:anywhere;
-    }
-
-    progress {
-      width:100%;
-      height:9px;
-      accent-color:var(--green);
-      margin-top:8px;
-    }
-
-    .amount.in {
-      color:var(--green);
-    }
-
-    .amount.out {
-      color:var(--red);
-    }
+    #lockMsg { overflow-wrap:anywhere; }
+    progress { width:100%; height:9px; accent-color:var(--green); margin-top:8px; }
+    .amount.in { color:var(--green); }
+    .amount.out { color:var(--red); }
 
     .record {
       display:flex;
@@ -204,34 +117,12 @@
       border-bottom:1px solid var(--line);
     }
 
-    .record:last-child {
-      border:0;
-    }
-
-    .record-main {
-      min-width:0;
-      flex:1;
-    }
-
-    .record-title {
-      font-weight:650;
-      overflow-wrap:anywhere;
-    }
-
-    .record small {
-      display:block;
-      color:var(--muted);
-      margin-top:4px;
-    }
-
-    .record-side {
-      text-align:right;
-      min-width:125px;
-    }
-
-    .record-side strong {
-      white-space:nowrap;
-    }
+    .record:last-child { border:0; }
+    .record-main { min-width:0; flex:1; }
+    .record-title { font-weight:650; overflow-wrap:anywhere; }
+    .record small { display:block; color:var(--muted); margin-top:4px; }
+    .record-side { text-align:right; min-width:125px; }
+    .record-side strong { white-space:nowrap; }
 
     .record-actions {
       display:grid;
@@ -247,9 +138,7 @@
       border-radius:8px;
     }
 
-    .mini:first-child {
-      grid-column:span 2;
-    }
+    .mini:first-child { grid-column:span 2; }
 
     .status {
       display:inline-block;
@@ -261,24 +150,10 @@
       color:var(--yellow);
     }
 
-    .status.completed {
-      background:#183d2b;
-      color:var(--green);
-    }
-
-    .status.pending {
-      background:#3a3020;
-      color:var(--yellow);
-    }
-
-    .plan-row {
-      padding:13px 0;
-      border-bottom:1px solid var(--line);
-    }
-
-    .plan-row:last-child {
-      border:0;
-    }
+    .status.completed { background:#183d2b; color:var(--green); }
+    .status.pending { background:#3a3020; color:var(--yellow); }
+    .plan-row { padding:13px 0; border-bottom:1px solid var(--line); }
+    .plan-row:last-child { border:0; }
 
     .plan-head {
       display:flex;
@@ -293,18 +168,9 @@
       align-items:end;
     }
 
-    .plan-inputs label {
-      margin-bottom:0;
-    }
-
-    .plan-detail {
-      padding-bottom:9px;
-      line-height:1.6;
-    }
-
-    .warning-text,.negative {
-      color:var(--red)!important;
-    }
+    .plan-inputs label { margin-bottom:0; }
+    .plan-detail { padding-bottom:9px; line-height:1.6; }
+    .warning-text,.negative { color:var(--red)!important; }
 
     .toolbar {
       display:grid;
@@ -315,19 +181,21 @@
     .top-actions {
       display:flex;
       justify-content:flex-end;
+      gap:10px;
+      flex-wrap:wrap;
       margin-top:12px;
     }
 
     .top-actions button {
       width:auto;
-      min-width:105px;
-      padding:9px 14px;
+      min-width:125px;
+      padding:10px 14px;
     }
 
-    .section-note {
-      margin:4px 0 12px;
-      line-height:1.5;
-    }
+    .top-actions #homeSyncBtn { background:#267b50; }
+    .top-actions #homeLogoutBtn { background:#713d3d; }
+
+    .section-note { margin:4px 0 12px; line-height:1.5; }
 
     .suggestion-note {
       background:var(--panel2);
@@ -339,34 +207,20 @@
     }
 
     @media(max-width:380px) {
-      nav {
-        gap:4px;
-      }
+      nav { gap:4px; }
+      nav button { font-size:10px; padding:8px 2px; }
+      .balance { font-size:27px; }
+      .record { gap:6px; }
+      .record-side { min-width:112px; }
+      .mini { font-size:10px; }
+      .plan-inputs { grid-template-columns:105px 1fr; gap:8px; }
 
-      nav button {
-        font-size:10px;
-        padding:8px 2px;
-      }
-
-      .balance {
-        font-size:27px;
-      }
-
-      .record {
-        gap:6px;
-      }
-
-      .record-side {
-        min-width:112px;
-      }
-
-      .mini {
-        font-size:10px;
-      }
-
-      .plan-inputs {
-        grid-template-columns:105px 1fr;
-        gap:8px;
+      .top-actions { gap:7px; }
+      .top-actions button {
+        flex:1;
+        min-width:0;
+        font-size:12px;
+        padding:9px 8px;
       }
     }
   </style>
@@ -420,7 +274,11 @@
       </div>
 
       <div class="top-actions">
-        <button id="homeLogoutBtn" class="danger">
+        <button id="homeSyncBtn" type="button"
+          onclick="document.getElementById('syncBtn').click()">
+          Sincronizar na nuvem
+        </button>
+        <button id="homeLogoutBtn" class="danger" type="button">
           Sair da conta
         </button>
       </div>
@@ -428,14 +286,10 @@
 
     <nav aria-label="Navegação principal">
       <button data-tab="home" class="active">Resumo</button>
-
       <button data-tab="planning" class="secondary">Planejar</button>
-
       <button data-tab="expenses" class="secondary">Gastos</button>
-
       <button data-tab="add" class="secondary">Lançar</button>
       <button data-tab="investments" class="secondary">Investir</button>
-
       <button data-tab="settings" class="secondary">Ajustes</button>
     </nav>
 
@@ -443,7 +297,6 @@
 
       <div class="card">
         <div class="muted">Saldo realizado do mês</div>
-
         <div class="balance" id="balance">R$ 0,00</div>
 
         <div class="stats">
@@ -451,7 +304,6 @@
             <span class="muted">Recebido</span>
             <strong id="income" class="amount in">R$ 0,00</strong>
           </div>
-
           <div class="stat">
             <span class="muted">Pago</span>
             <strong id="expense" class="amount out">R$ 0,00</strong>
@@ -469,9 +321,7 @@
 
       <div class="card">
         <h2>Últimos lançamentos do mês</h2>
-
         <div id="transactions"></div>
-
         <button class="secondary" style="margin-top:10px"
           onclick="showTab('expenses')">
           Ver todas as contas do mês
@@ -481,29 +331,17 @@
     </section>
 
     <section id="planning" class="hidden">
-
       <div class="card">
-
         <h2>Planejamento financeiro</h2>
-
         <p class="muted section-note">
           Informe sua renda mensal. O aplicativo poderá sugerir
           uma distribuição dos gastos por categoria.
           Os valores e percentuais poderão ser alterados livremente.
         </p>
 
-        <label for="planIncome">
-          Renda mensal planejada (R$)
-        </label>
-
-        <input
-          id="planIncome"
-          type="number"
-          min="0"
-          step="0.01"
-          inputmode="decimal"
-          placeholder="Ex.: 4500,00"
-        >
+        <label for="planIncome">Renda mensal planejada (R$)</label>
+        <input id="planIncome" type="number" min="0" step="0.01"
+          inputmode="decimal" placeholder="Ex.: 4500,00">
 
         <div class="suggestion-note muted">
           <strong>Como funciona a sugestão?</strong><br>
@@ -518,89 +356,57 @@
           Aplicar distribuição sugerida automaticamente
         </button>
 
-        <p id="planPercentTotal" class="muted">
-          Total distribuído: 0%
-        </p>
-
+        <p id="planPercentTotal" class="muted">Total distribuído: 0%</p>
         <div id="planningList"></div>
 
         <button id="planSave" style="margin-top:14px">
           Salvar planejamento
         </button>
-
       </div>
 
       <div class="card">
-
         <h2>Meta de economia</h2>
-
         <label for="goalPercent">
           Percentual da renda recebida que deseja economizar
         </label>
-
-        <input
-          id="goalPercent"
-          type="number"
-          min="0"
-          max="100"
-          step="1"
-        >
-
+        <input id="goalPercent" type="number" min="0" max="100" step="1">
         <button id="goalSave" style="margin-top:12px">
           Salvar meta de economia
         </button>
-
         <p class="muted">
           A meta padrão é guardar 15% das receitas recebidas.
         </p>
-
       </div>
-
     </section>
 
     <section id="expenses" class="hidden">
-
       <div class="card">
-
         <h2>Gastos, contas e recebimentos</h2>
-
         <label for="expenseMonth">Pesquisar por mês</label>
         <input id="expenseMonth" type="month">
 
-        <label for="expenseSearch">
-          Pesquisar descrição ou categoria
-        </label>
-
+        <label for="expenseSearch">Pesquisar descrição ou categoria</label>
         <input id="expenseSearch" type="search"
           placeholder="Digite para filtrar...">
 
         <p id="expenseTotals" class="muted"></p>
-
         <div id="expenseList"></div>
-
       </div>
-
     </section>
 
     <section id="add" class="hidden">
-
       <div class="card">
-
         <h2 id="entryTitle">Novo lançamento</h2>
-
         <label for="desc">Descrição</label>
         <input id="desc" maxlength="300"
           placeholder="Ex.: aluguel, salário, supermercado">
 
         <div class="formgrid">
-
           <div>
             <label for="value">Valor (R$)</label>
-            <input id="value" type="number"
-              min="0.01" step="0.01"
+            <input id="value" type="number" min="0.01" step="0.01"
               inputmode="decimal" placeholder="0,00">
           </div>
-
           <div>
             <label for="type">Tipo</label>
             <select id="type">
@@ -608,11 +414,9 @@
               <option value="in">Receita</option>
             </select>
           </div>
-
         </div>
 
         <div class="formgrid">
-
           <div>
             <label for="category">Categoria</label>
             <select id="category">
@@ -628,16 +432,13 @@
               <option>Outros</option>
             </select>
           </div>
-
           <div>
             <label for="date">Data</label>
             <input id="date" type="date">
           </div>
-
         </div>
 
         <label for="recordStatus">Situação</label>
-
         <select id="recordStatus">
           <option value="pending">Pendente</option>
           <option value="paid">Pago</option>
@@ -647,14 +448,10 @@
         <button id="saveBtn" style="margin-top:14px">
           Salvar lançamento
         </button>
-
-        <button id="cancelEditBtn" class="secondary"
-          style="margin-top:8px">
+        <button id="cancelEditBtn" class="secondary" style="margin-top:8px">
           Cancelar edição / limpar
         </button>
-
       </div>
-
     </section>
 
     <section id="investments" class="hidden">
@@ -668,41 +465,89 @@
         </div>
         <p class="muted">Estimativas informativas. O resultado real pode variar conforme regras do produto, taxas, datas de crédito, carência, mercado e tributação do título.</p>
       </div>
+
       <div class="card">
         <h2 id="investmentFormTitle">Novo investimento</h2>
-        <label for="investmentName">Nome da aplicação</label><input id="investmentName" maxlength="120" placeholder="Ex.: CDB Banco X">
-        <div class="formgrid"><div><label for="investmentAmount">Valor aplicado (R$)</label><input id="investmentAmount" type="number" min="0.01" step="0.01" inputmode="decimal"></div><div><label for="investmentDate">Data da aplicação</label><input id="investmentDate" type="date"></div></div>
-        <label for="investmentType">Tipo de investimento</label><select id="investmentType"><option value="cdb">CDB</option><option value="lci">LCI</option><option value="lca">LCA</option><option value="tesouro">Tesouro Direto</option><option value="poupanca">Poupança</option><option value="outro">Outro</option></select>
-        <label for="investmentMode">Forma de rendimento</label><select id="investmentMode"><option value="cdi">Percentual do CDI</option><option value="fixed">Taxa fixa informada</option></select>
-        <label id="investmentRateLabel" for="investmentRate">Percentual do CDI (%)</label><input id="investmentRate" type="number" min="0" step="0.01" value="100" inputmode="decimal">
-        <div id="investmentPeriodWrap" class="hidden"><label for="investmentPeriod">Periodicidade da taxa</label><select id="investmentPeriod"><option value="daily">Diária</option><option value="monthly">Mensal</option><option value="annual" selected>Anual</option></select></div>
-        <label for="investmentMaturity">Vencimento (opcional)</label><input id="investmentMaturity" type="date">
-        <button id="investmentSave" style="margin-top:14px">Cadastrar investimento</button><button id="investmentReset" class="secondary" style="margin-top:8px">Limpar formulário</button>
+        <label for="investmentName">Nome da aplicação</label>
+        <input id="investmentName" maxlength="120" placeholder="Ex.: CDB Banco X">
+
+        <div class="formgrid">
+          <div>
+            <label for="investmentAmount">Valor aplicado (R$)</label>
+            <input id="investmentAmount" type="number" min="0.01"
+              step="0.01" inputmode="decimal">
+          </div>
+          <div>
+            <label for="investmentDate">Data da aplicação</label>
+            <input id="investmentDate" type="date">
+          </div>
+        </div>
+
+        <label for="investmentType">Tipo de investimento</label>
+        <select id="investmentType">
+          <option value="cdb">CDB</option>
+          <option value="lci">LCI</option>
+          <option value="lca">LCA</option>
+          <option value="tesouro">Tesouro Direto</option>
+          <option value="poupanca">Poupança</option>
+          <option value="outro">Outro</option>
+        </select>
+
+        <label for="investmentMode">Forma de rendimento</label>
+        <select id="investmentMode">
+          <option value="cdi">Percentual do CDI</option>
+          <option value="fixed">Taxa fixa informada</option>
+        </select>
+
+        <label id="investmentRateLabel" for="investmentRate">Percentual do CDI (%)</label>
+        <input id="investmentRate" type="number" min="0" step="0.01"
+          value="100" inputmode="decimal">
+
+        <div id="investmentPeriodWrap" class="hidden">
+          <label for="investmentPeriod">Periodicidade da taxa</label>
+          <select id="investmentPeriod">
+            <option value="daily">Diária</option>
+            <option value="monthly">Mensal</option>
+            <option value="annual" selected>Anual</option>
+          </select>
+        </div>
+
+        <label for="investmentMaturity">Vencimento (opcional)</label>
+        <input id="investmentMaturity" type="date">
+
+        <button id="investmentSave" style="margin-top:14px">
+          Cadastrar investimento
+        </button>
+        <button id="investmentReset" class="secondary" style="margin-top:8px">
+          Limpar formulário
+        </button>
       </div>
-      <div class="card"><h2>Investimentos cadastrados</h2><div id="investmentList"></div></div>
-      <div class="card"><h2>Rendimento mensal</h2><label for="investmentReportMonth">Selecionar mês</label><input id="investmentReportMonth" type="month"><div id="investmentReport"></div><p class="muted">O rendimento mensal é uma estimativa por diferença de saldo no período, não representa necessariamente juros creditados ou disponíveis para saque.</p></div>
+
+      <div class="card">
+        <h2>Investimentos cadastrados</h2>
+        <div id="investmentList"></div>
+      </div>
+
+      <div class="card">
+        <h2>Rendimento mensal</h2>
+        <label for="investmentReportMonth">Selecionar mês</label>
+        <input id="investmentReportMonth" type="month">
+        <div id="investmentReport"></div>
+        <p class="muted">O rendimento mensal é uma estimativa por diferença de saldo no período, não representa necessariamente juros creditados ou disponíveis para saque.</p>
+      </div>
     </section>
 
     <section id="settings" class="hidden">
-
       <div class="card">
-
         <h2>Sincronização</h2>
-
         <p class="muted" id="syncInfo">
           Esta versão funciona localmente.
         </p>
-
-        <button id="syncBtn">
-          Sincronizar agora
-        </button>
-
+        <button id="syncBtn">Sincronizar agora</button>
       </div>
 
       <div class="card">
-
         <h2>Segurança e backup</h2>
-
         <p class="muted">
           O backup é exportado criptografado.
           A senha usada para exportar deve ser a mesma
@@ -710,44 +555,31 @@
           Guarde o arquivo em local seguro.
         </p>
 
-        <button id="exportBtn">
-          Exportar backup criptografado
-        </button>
+        <button id="exportBtn">Exportar backup criptografado</button>
 
         <label for="backupFile">Restaurar backup</label>
-
-        <input id="backupFile" type="file"
-          accept=".json,application/json">
+        <input id="backupFile" type="file" accept=".json,application/json">
 
         <label for="backupPass">Senha do backup</label>
+        <input id="backupPass" type="password" autocomplete="off">
 
-        <input id="backupPass" type="password"
-          autocomplete="off">
-
-        <button id="importBtn" class="secondary"
-          style="margin-top:10px">
+        <button id="importBtn" class="secondary" style="margin-top:10px">
           Restaurar backup
         </button>
-
       </div>
 
       <div class="card">
-
         <h2>Sessão</h2>
-
         <button class="danger" id="logoutBtn">
           Sair e bloquear aplicativo
         </button>
-
         <p class="muted">
           Sair bloqueia o acesso, mas não apaga seus dados
           locais criptografados.
           Não apague os dados do navegador sem antes
           exportar um backup.
         </p>
-
       </div>
-
     </section>
 
     <footer>
