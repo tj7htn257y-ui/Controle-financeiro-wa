@@ -1,7 +1,7 @@
 'use strict';
 
 /*
- * Meu Controle Financeiro — versão 14.5 (CDI composto diariamente, periodicidade efetiva e IR regressivo)
+ * Meu Controle Financeiro — versão 14.6 (CDI composto diariamente, periodicidade efetiva e IR regressivo)
  * Supabase Auth + cofre criptografado + IndexedDB + sincronização Realtime.
  *
  * Compatibilidade do cofre:
@@ -779,7 +779,11 @@ async function loadInvestmentCDI(){
   if(!start)return;
   const todayKey=today();
   const loadKey=`${start}:${todayKey}`;
-  if(investmentRatesCache.loadedFor===loadKey||investmentRatesCache.loadingFor===loadKey)return;
+  /* Evita repetição infinita de consultas após uma falha. A nova tentativa
+     ocorre por ação explícita do usuário ou quando a conexão voltar. */
+  if(investmentRatesCache.loadedFor===loadKey||
+     investmentRatesCache.loadingFor===loadKey||
+     investmentRatesCache.failedFor===loadKey)return;
   investmentRatesCache.loadingFor=loadKey;
   try{
     const parseISO=(value)=>{
@@ -830,6 +834,18 @@ async function loadInvestmentCDI(){
     if(investmentRatesCache.loadingFor===loadKey)delete investmentRatesCache.loadingFor;
   }
 }
+async function retryInvestmentCDI(){
+  delete investmentRatesCache.failedFor;
+  investmentRatesCache.lastError=null;
+  const button=$('investmentCdiRetry');
+  if(button){button.disabled=true;button.textContent='Atualizando CDI...';}
+  try{
+    await loadInvestmentCDI();
+  }finally{
+    if(button){button.disabled=false;button.textContent='Tentar atualizar CDI';}
+    renderInvestments();
+  }
+}
 function investmentPeriodEnd(startDate,period,anchorDay=null,anchorMonth=null){
   if(!validDate(startDate))return startDate;
   const [year,month,day]=startDate.split('-').map(Number);
@@ -855,10 +871,13 @@ function investmentPeriodEnd(startDate,period,anchorDay=null,anchorMonth=null){
 function investmentPeriodDailyRate(item,cdiDailyPercent,periodStart,periodEnd){
   if(item.mode==='cdi'){
     if(!Number.isFinite(cdiDailyPercent)||cdiDailyPercent<0)return 0;
-    /* SGS 12 publica CDI em % ao dia. O percentual contratado é aplicado
-       à taxa diária, e o fator é composto diariamente; a periodicidade
-       escolhida define quando o saldo acumulado é incorporado ao capital. */
-    return (cdiDailyPercent/100)*(Number(item.rate||0)/100);
+    /* SGS 12 publica CDI em % ao dia. Para remunerar a 100% do CDI,
+       usa-se o próprio fator diário. Para outros percentuais, aplica-se
+       a potência contratada ao fator, evitando tratar juros compostos
+       como simples multiplicação da taxa. */
+    const multiplier=Number(item.rate||0)/100;
+    if(!Number.isFinite(multiplier)||multiplier<0)return 0;
+    return Math.pow(1+cdiDailyPercent/100,multiplier)-1;
   }
   /* A taxa do usuário é efetiva para o período selecionado. Convertemos
      para uma taxa diária equivalente, de modo que a composição diária
@@ -1016,16 +1035,20 @@ function renderInvestments(){
   const cdiStatus=$('investmentCdiStatus');
   if(cdiStatus){
     if(investmentRatesCache.lastError&&investments.some(x=>x.mode==='cdi')){
-      cdiStatus.textContent=`Não foi possível atualizar o CDI do Banco Central: ${investmentRatesCache.lastError}. O rendimento CDI pode estar incompleto; tente novamente.`;
+      cdiStatus.textContent=`Não foi possível atualizar o CDI do Banco Central: ${investmentRatesCache.lastError}. O rendimento CDI pode estar incompleto.`;
       cdiStatus.classList.remove('hidden');
+      $('investmentCdiRetry')?.classList.remove('hidden');
     }else{
       cdiStatus.textContent='';
       cdiStatus.classList.add('hidden');
+      $('investmentCdiRetry')?.classList.add('hidden');
     }
   }
   const cdiStart=investments.filter(x=>x.mode==='cdi').map(x=>x.date).sort()[0];
   const cdiLoadKey=cdiStart?`${cdiStart}:${today()}`:null;
-  if(cdiLoadKey&&investmentRatesCache.loadedFor!==cdiLoadKey&&investmentRatesCache.loadingFor!==cdiLoadKey){
+  if(cdiLoadKey&&investmentRatesCache.loadedFor!==cdiLoadKey&&
+     investmentRatesCache.loadingFor!==cdiLoadKey&&
+     investmentRatesCache.failedFor!==cdiLoadKey){
     loadInvestmentCDI().then(()=>renderInvestments());
   }
 }
@@ -1300,6 +1323,7 @@ function bindEvents(){
   toggleInvestmentRateFields();
   $('investmentList')?.addEventListener('click',handleInvestmentAction);
   $('investmentReportMonth')?.addEventListener('change',renderInvestmentReports);
+  $('investmentCdiRetry')?.addEventListener('click',retryInvestmentCDI);
   $('cancelEditBtn')?.addEventListener('click',()=>{resetEntryForm();showTab('expenses');});
   $('type')?.addEventListener('change',()=>{if($('type').value==='in')$('category').value='Salário';else if($('category').value==='Salário')$('category').value='Moradia';});
   document.querySelectorAll('[data-tab]').forEach(b=>b.addEventListener('click',()=>showTab(b.dataset.tab)));
@@ -1327,32 +1351,4 @@ async function boot(){
   $('lock')?.classList.remove('hidden');$('app')?.classList.add('hidden');
   $('createBtn')?.classList.remove('hidden');$('loginBtn')?.classList.remove('hidden');$('offlineBtn')?.classList.remove('hidden');
   const intro=$('lock')?.querySelector('.center .muted');
-  if(intro)intro.textContent='Entre com seu e-mail e senha para acessar seus dados criptografados e sincronizados. Você também pode abrir o cofre local quando estiver sem internet.';
-  if($('syncInfo'))$('syncInfo').textContent='Entre na conta e use Sincronizar agora para atualizar o cofre na nuvem.';
-  try{
-    await initSupabase();
-    const {data:{session}}=await supabaseClient.auth.getSession();
-    if(session){
-      /* A sessão pode permanecer autenticada; o cofre só abre após informar a senha. */
-      currentUser=null;
-    }
-    setStatus('Entre com seu e-mail e senha para acessar o cofre sincronizado.');
-    if(!window.isSecureContext)showMessage('Abra o aplicativo pelo endereço HTTPS para habilitar a criptografia.');
-  }catch(e){
-    setStatus('Não foi possível iniciar o serviço de nuvem. Confira sua conexão.');
-    showMessage(e.message);
-  }
-}
-window.addEventListener('online',()=>{
-  if(currentUser&&cryptoKey)syncNow().catch(e=>setStatus(`Sincronização pendente: ${e.message}`));
-  if(cryptoKey&&investments.some(x=>x.mode==='cdi')){
-    delete investmentRatesCache.failedFor;
-    loadInvestmentCDI().then(()=>renderInvestments());
-  }
-});
-window.addEventListener('error',e=>console.error('[MCF] Erro JavaScript:',e.error||e.message));
-window.addEventListener('unhandledrejection',e=>console.error('[MCF] Falha assíncrona:',e.reason));
-if('serviceWorker'in navigator&&window.isSecureContext){
-  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update().catch(()=>{})).catch(e=>console.warn('[MCF] Service Worker não registrado:',e)));
-}
-document.addEventListener('DOMContentLoaded',boot);
+  if(intro)intro.textContent='Entre com seu e-mail e senha 
