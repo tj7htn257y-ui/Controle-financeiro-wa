@@ -495,22 +495,25 @@
 
         <label for="investmentMode">Forma de rendimento</label>
         <select id="investmentMode">
-          <option value="fixed" selected>Taxa fixa informada (diária, mensal ou anual)</option>
-          <option value="cdi">Percentual do CDI (rendimento diário)</option>
+          <option value="" selected disabled>Selecione a forma de rendimento</option>
+          <option value="cdi">Percentual do CDI</option>
+          <option value="principal">Percentual do valor investido (ex.: poupança)</option>
         </select>
 
         <label id="investmentRateLabel" for="investmentRate">Percentual do CDI (%)</label>
         <input id="investmentRate" type="number" min="0" step="0.01"
-          value="100" inputmode="decimal">
+          placeholder="Informe o percentual" inputmode="decimal">
 
         <div id="investmentPeriodWrap" class="investment-period-field">
-          <label for="investmentPeriod">Periodicidade do rendimento</label>
+          <label for="investmentPeriod">Periodicidade de cálculo do lucro</label>
           <select id="investmentPeriod">
-            <option value="daily">Diária</option>
+              <option value="" selected disabled>Selecione a periodicidade</option>
+            <option value="daily">Diário</option>
+            <option value="weekly">Semanal</option>
             <option value="monthly">Mensal</option>
-            <option value="annual" selected>Anual</option>
+            <option value="annual">Anual</option>
           </select>
-          <small id="investmentPeriodHelp" class="muted">Escolha a periodicidade correspondente à taxa informada: diária, mensal ou anual. No modo CDI, o rendimento é diário e segue a taxa oficial do Banco Central em dias úteis.</small>
+          <small id="investmentPeriodHelp" class="muted">Selecione a periodicidade conforme as condições do investimento. O sistema não define diário, semanal, mensal ou anual automaticamente.</small>
         </div>
 
         <label for="investmentMaturity">Vencimento (opcional)</label>
