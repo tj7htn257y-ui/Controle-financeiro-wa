@@ -768,7 +768,10 @@ function investmentIsTaxExempt(item){
 }
 function investmentValuationDate(item,asOf=today()){
   const requested=validDate(asOf)?asOf:today();
-  if(requested<item.date)return item.date;
+  /* Antes da data da aplicação, o saldo histórico deve ser zero.
+     Retornar item.date aqui fazia o relatório mensal contar o aporte
+     como saldo existente no dia anterior à aplicação. */
+  if(requested<item.date)return requested;
   return item.maturity&&item.maturity<requested?item.maturity:requested;
 }
 async function loadInvestmentCDI(){
@@ -776,7 +779,7 @@ async function loadInvestmentCDI(){
   if(!start)return;
   const todayKey=today();
   const loadKey=`${start}:${todayKey}`;
-  if(investmentRatesCache.loadedFor===loadKey||investmentRatesCache.loadingFor===loadKey||investmentRatesCache.failedFor===loadKey)return;
+  if(investmentRatesCache.loadedFor===loadKey||investmentRatesCache.loadingFor===loadKey)return;
   const [y,m,d]=start.split('-');
   const [ey,em,ed]=todayKey.split('-');
   const url=`https://api.bcb.gov.br/dados/serie/bcdata.sgs.12/dados?formato=json&dataInicial=${d}/${m}/${y}&dataFinal=${ed}/${em}/${ey}`;
@@ -984,16 +987,27 @@ function investmentMovementHistory(item){return [...investmentDeposits(item).map
 function renderInvestments(){
   if(!$('investmentList'))return;
   const summaries=investments.map(item=>({item,summary:investmentSummary(item)}));
-  const invested=summaries.reduce((s,x)=>s+x.summary.capital,0),gross=summaries.reduce((s,x)=>s+x.summary.gross,0),tax=summaries.reduce((s,x)=>s+x.summary.tax,0),net=gross-tax;
+  const invested=summaries.reduce((s,x)=>s+x.summary.capital,0),gross=summaries.reduce((s,x)=>s+x.summary.gross,0),tax=summaries.reduce((s,x)=>s+x.summary.tax,0),realizedTax=summaries.reduce((s,x)=>s+x.summary.realizedTax,0),net=gross-tax;
   $('investmentTotal')&&( $('investmentTotal').textContent=money(invested));
   $('investmentGross')&&( $('investmentGross').textContent=money(gross-invested));
   $('investmentTax')&&( $('investmentTax').textContent=money(tax));
+  $('investmentRealizedTax')&&( $('investmentRealizedTax').textContent=money(realizedTax));
   $('investmentNet')&&( $('investmentNet').textContent=money(net));
-  $('investmentList').innerHTML=summaries.length?summaries.map(({item,summary})=>`<article class="record"><div class="record-main"><div class="record-title">${escapeHTML(item.name)}</div><small>${investmentTypeLabel(item.type)} · ${item.mode==='cdi'?`${item.rate}% do CDI · apuração ${periodLabel(item.period)}`:`${item.rate}% do valor investido · ${periodLabel(item.period)}`} · Aplicado em ${dateBR(item.date)}</small><small>Capital aplicado: ${money(summary.capital)} · Capital já capitalizado: ${money(summary.capitalized)} · Rendimento bruto: ${money(summary.profit)}</small><small>IR estimado: ${money(summary.tax)} · Líquido: ${money(summary.net)}</small><span class="status ${item.active?'completed':'pending'}">${item.active?'Ativo':'Encerrado'}</span></div><div class="record-side"><strong>${money(summary.net)}</strong><div class="record-actions"><button class="mini secondary" data-invest-action="deposit" data-id="${escapeHTML(item.id)}">Novo aporte</button><button class="mini secondary" data-invest-action="withdraw" data-id="${escapeHTML(item.id)}">Resgatar</button><button class="mini secondary" data-invest-action="history" data-id="${escapeHTML(item.id)}">Histórico</button><button class="mini secondary" data-invest-action="edit" data-id="${escapeHTML(item.id)}">Editar</button><button class="mini danger" data-invest-action="delete" data-id="${escapeHTML(item.id)}">Excluir</button></div></div></article>`).join(''):'<p class="muted">Nenhum investimento cadastrado.</p>';
+  $('investmentList').innerHTML=summaries.length?summaries.map(({item,summary})=>`<article class="record"><div class="record-main"><div class="record-title">${escapeHTML(item.name)}</div><small>${investmentTypeLabel(item.type)} · ${item.mode==='cdi'?`${item.rate}% do CDI · apuração ${periodLabel(item.period)}`:`${item.rate}% do valor investido · ${periodLabel(item.period)}`} · Aplicado em ${dateBR(item.date)}</small><small>Capital aplicado: ${money(summary.capital)} · Capital já capitalizado: ${money(summary.capitalized)} · Rendimento bruto: ${money(summary.profit)}</small><small>IR estimado sobre saldo aplicado: ${money(summary.tax)} · IR apurado em resgates: ${money(summary.realizedTax)} · Líquido: ${money(summary.net)}</small><span class="status ${item.active?'completed':'pending'}">${item.active?'Ativo':'Encerrado'}</span></div><div class="record-side"><strong>${money(summary.net)}</strong><div class="record-actions"><button class="mini secondary" data-invest-action="deposit" data-id="${escapeHTML(item.id)}">Novo aporte</button><button class="mini secondary" data-invest-action="withdraw" data-id="${escapeHTML(item.id)}">Resgatar</button><button class="mini secondary" data-invest-action="history" data-id="${escapeHTML(item.id)}">Histórico</button><button class="mini secondary" data-invest-action="edit" data-id="${escapeHTML(item.id)}">Editar</button><button class="mini danger" data-invest-action="delete" data-id="${escapeHTML(item.id)}">Excluir</button></div></div></article>`).join(''):'<p class="muted">Nenhum investimento cadastrado.</p>';
   renderInvestmentReports();
+  const cdiStatus=$('investmentCdiStatus');
+  if(cdiStatus){
+    if(investmentRatesCache.lastError&&investments.some(x=>x.mode==='cdi')){
+      cdiStatus.textContent=`Não foi possível atualizar o CDI do Banco Central: ${investmentRatesCache.lastError}. O rendimento CDI pode estar incompleto; tente novamente.`;
+      cdiStatus.classList.remove('hidden');
+    }else{
+      cdiStatus.textContent='';
+      cdiStatus.classList.add('hidden');
+    }
+  }
   const cdiStart=investments.filter(x=>x.mode==='cdi').map(x=>x.date).sort()[0];
   const cdiLoadKey=cdiStart?`${cdiStart}:${today()}`:null;
-  if(cdiLoadKey&&investmentRatesCache.loadedFor!==cdiLoadKey&&investmentRatesCache.loadingFor!==cdiLoadKey&&investmentRatesCache.failedFor!==cdiLoadKey){
+  if(cdiLoadKey&&investmentRatesCache.loadedFor!==cdiLoadKey&&investmentRatesCache.loadingFor!==cdiLoadKey){
     loadInvestmentCDI().then(()=>renderInvestments());
   }
 }
