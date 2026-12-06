@@ -1,7 +1,7 @@
 'use strict';
 
 /*
- * Meu Controle Financeiro — versão 13.4
+ * Meu Controle Financeiro — versão 13.5
  * Supabase Auth + cofre criptografado + IndexedDB + sincronização Realtime.
  *
  * Compatibilidade do cofre:
@@ -792,7 +792,7 @@ function renderInvestments(){
   $('investmentGross')&&( $('investmentGross').textContent=money(gross-invested));
   $('investmentTax')&&( $('investmentTax').textContent=money(tax));
   $('investmentNet')&&( $('investmentNet').textContent=money(net));
-  $('investmentList').innerHTML=summaries.length?summaries.map(({item,summary})=>`<article class="record"><div class="record-main"><div class="record-title">${escapeHTML(item.name)}</div><small>${investmentTypeLabel(item.type)} · ${item.mode==='cdi'?`${item.rate}% do CDI · rendimento diário`:`${item.rate}% ${periodLabel(item.period)}`} · Aplicado em ${dateBR(item.date)}</small><small>Capital atual: ${money(summary.capital)} · Rendimento bruto: ${money(summary.profit)}</small><small>IR estimado: ${money(summary.tax)} · Líquido: ${money(summary.net)}</small><span class="status ${item.active?'completed':'pending'}">${item.active?'Ativo':'Encerrado'}</span></div><div class="record-side"><strong>${money(summary.net)}</strong><div class="record-actions"><button class="mini secondary" data-invest-action="deposit" data-id="${escapeHTML(item.id)}">Novo aporte</button><button class="mini secondary" data-invest-action="withdraw" data-id="${escapeHTML(item.id)}">Resgatar</button><button class="mini secondary" data-invest-action="history" data-id="${escapeHTML(item.id)}">Histórico</button><button class="mini secondary" data-invest-action="edit" data-id="${escapeHTML(item.id)}">Editar</button><button class="mini danger" data-invest-action="delete" data-id="${escapeHTML(item.id)}">Excluir</button></div></div></article>`).join(''):'<p class="muted">Nenhum investimento cadastrado.</p>';
+  $('investmentList').innerHTML=summaries.length?summaries.map(({item,summary})=>`<article class="record"><div class="record-main"><div class="record-title">${escapeHTML(item.name)}</div><small>${investmentTypeLabel(item.type)} · ${item.mode==='cdi'?`${item.rate}% do CDI · rendimento diário (dias úteis)`:`${item.rate}% ${periodLabel(item.period)}`} · Aplicado em ${dateBR(item.date)}</small><small>Capital atual: ${money(summary.capital)} · Rendimento bruto: ${money(summary.profit)}</small><small>IR estimado: ${money(summary.tax)} · Líquido: ${money(summary.net)}</small><span class="status ${item.active?'completed':'pending'}">${item.active?'Ativo':'Encerrado'}</span></div><div class="record-side"><strong>${money(summary.net)}</strong><div class="record-actions"><button class="mini secondary" data-invest-action="deposit" data-id="${escapeHTML(item.id)}">Novo aporte</button><button class="mini secondary" data-invest-action="withdraw" data-id="${escapeHTML(item.id)}">Resgatar</button><button class="mini secondary" data-invest-action="history" data-id="${escapeHTML(item.id)}">Histórico</button><button class="mini secondary" data-invest-action="edit" data-id="${escapeHTML(item.id)}">Editar</button><button class="mini danger" data-invest-action="delete" data-id="${escapeHTML(item.id)}">Excluir</button></div></div></article>`).join(''):'<p class="muted">Nenhum investimento cadastrado.</p>';
   renderInvestmentReports();
   if(investments.some(x=>x.mode==='cdi')&&!investmentRatesCache.loadedFor){loadInvestmentCDI().then(()=>renderInvestments());}
 }
@@ -805,22 +805,30 @@ function renderInvestmentReports(){
   investments.forEach(item=>{const monthStart=`${selected}-01`;const [yy,mm]=selected.split('-').map(Number);const monthEnd=new Date(Date.UTC(yy,mm,0)).toISOString().slice(0,10);const start=item.date>monthStart?item.date:monthStart;const end=today()<monthEnd?today():monthEnd;if(start>end)return;const a=investmentGross(item,start),b=investmentGross(item,end);rows.push({name:item.name,profit:b.gross-a.gross});});
   box.innerHTML=rows.length?rows.map(x=>`<div class="record"><div class="record-main">${escapeHTML(x.name)}</div><strong>${money(x.profit)}</strong></div>`).join(''):'<p class="muted">Sem movimentação de rendimento neste mês.</p>';
 }
-function resetInvestmentForm(){editingInvestmentId=null;['investmentName','investmentAmount','investmentRate','investmentDate','investmentMaturity'].forEach(id=>{if($(id))$(id).value='';});if($('investmentDate'))$('investmentDate').value=today();if($('investmentType'))$('investmentType').value='cdb';if($('investmentMode'))$('investmentMode').value='cdi';if($('investmentPeriod'))$('investmentPeriod').value='daily';if($('investmentRate'))$('investmentRate').value='100';if($('investmentFormTitle'))$('investmentFormTitle').textContent='Novo investimento';if($('investmentSave'))$('investmentSave').textContent='Cadastrar investimento';toggleInvestmentRateFields();}
+function resetInvestmentForm(){editingInvestmentId=null;['investmentName','investmentAmount','investmentRate','investmentDate','investmentMaturity'].forEach(id=>{if($(id))$(id).value='';});if($('investmentDate'))$('investmentDate').value=today();if($('investmentType'))$('investmentType').value='cdb';if($('investmentMode'))$('investmentMode').value='fixed';if($('investmentPeriod'))$('investmentPeriod').value='annual';if($('investmentRate'))$('investmentRate').value='100';if($('investmentFormTitle'))$('investmentFormTitle').textContent='Novo investimento';if($('investmentSave'))$('investmentSave').textContent='Cadastrar investimento';toggleInvestmentRateFields();}
 function toggleInvestmentRateFields(){
   const cdi=$('investmentMode')?.value==='cdi';
   const wrap=$('investmentPeriodWrap');
   const period=$('investmentPeriod');
   if($('investmentRateLabel'))$('investmentRateLabel').textContent=cdi?'Percentual do CDI (%)':'Taxa de rendimento (%)';
-  /* O campo permanece visível em ambos os modos. CDI é uma taxa diária oficial;
-     para taxa fixa, o usuário escolhe Diário, Mensal ou Anual. */
+
+  /* O campo fica sempre visível. A periodicidade é selecionável para taxa fixa.
+     O CDI oficial é uma referência diária em dias úteis e, por isso, não pode
+     ser tratado como uma taxa mensal/anual informada pelo usuário. */
   if(wrap){wrap.classList.remove('hidden');wrap.style.display='block';}
   if(period){
-    if(cdi){period.value='daily';period.disabled=true;period.setAttribute('aria-disabled','true');}
-    else{period.disabled=false;period.removeAttribute('aria-disabled');}
+    if(cdi){
+      period.value='daily';
+      period.disabled=true;
+      period.setAttribute('aria-disabled','true');
+    }else{
+      period.disabled=false;
+      period.removeAttribute('aria-disabled');
+    }
   }
   if($('investmentPeriodHelp'))$('investmentPeriodHelp').textContent=cdi
-    ?'CDI: rendimento calculado diariamente, em dias úteis, conforme a série oficial do Banco Central. Para escolher taxa mensal ou anual, altere “Forma de rendimento” para “Taxa fixa informada”.'
-    :'Taxa fixa: selecione a periodicidade da taxa que você informou. O cálculo converte a taxa para rendimento diário equivalente e acumula pelo período da aplicação.';
+    ?'No modo CDI, o rendimento é diário e acompanha a taxa oficial do Banco Central em dias úteis. Para escolher rendimento diário, mensal ou anual, selecione “Taxa fixa informada”.'
+    :'Escolha a periodicidade correspondente à taxa informada: diária, mensal ou anual. O sistema converte a taxa para um equivalente diário e acumula o rendimento durante o período da aplicação.';
 }
 async function saveInvestment(){
   const name=$('investmentName').value.trim(),amount=Number($('investmentAmount').value),rate=Number($('investmentRate').value),date=$('investmentDate').value,type=$('investmentType').value,mode=$('investmentMode').value,period=$('investmentPeriod').value,maturity=$('investmentMaturity').value||null;
