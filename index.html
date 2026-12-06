@@ -503,13 +503,14 @@
         <input id="investmentRate" type="number" min="0" step="0.01"
           value="100" inputmode="decimal">
 
-        <div id="investmentPeriodWrap" class="hidden">
-          <label for="investmentPeriod">Periodicidade da taxa</label>
+        <div id="investmentPeriodWrap">
+          <label for="investmentPeriod">Periodicidade do rendimento</label>
           <select id="investmentPeriod">
             <option value="daily">Diária</option>
             <option value="monthly">Mensal</option>
             <option value="annual" selected>Anual</option>
           </select>
+          <small id="investmentPeriodHelp" class="muted">Escolha se a taxa informada é diária, mensal ou anual.</small>
         </div>
 
         <label for="investmentMaturity">Vencimento (opcional)</label>
