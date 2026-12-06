@@ -1,7 +1,7 @@
 'use strict';
 
 /*
- * Meu Controle Financeiro — versão 14.1 (motor de investimentos e IR regressivo revisados)
+ * Meu Controle Financeiro — versão 14.2 (capitalização por datas de período e IR regressivo revisados)
  * Supabase Auth + cofre criptografado + IndexedDB + sincronização Realtime.
  *
  * Compatibilidade do cofre:
@@ -776,7 +776,7 @@ async function loadInvestmentCDI(){
   if(!start)return;
   const todayKey=today();
   const loadKey=`${start}:${todayKey}`;
-  if(investmentRatesCache.loadedFor===loadKey||investmentRatesCache.loadingFor===loadKey)return;
+  if(investmentRatesCache.loadedFor===loadKey||investmentRatesCache.loadingFor===loadKey||investmentRatesCache.failedFor===loadKey)return;
   const [y,m,d]=start.split('-');
   const [ey,em,ed]=todayKey.split('-');
   const url=`https://api.bcb.gov.br/dados/serie/bcdata.sgs.12/dados?formato=json&dataInicial=${d}/${m}/${y}&dataFinal=${ed}/${em}/${ey}`;
@@ -799,36 +799,54 @@ async function loadInvestmentCDI(){
     if(latest!==null)investmentRatesCache.latest=latest;
     investmentRatesCache.loadedFor=loadKey;
     investmentRatesCache.lastError=null;
+    delete investmentRatesCache.failedFor;
   }catch(error){
     /* Falha não é marcada como carregada: a próxima tentativa poderá repetir. */
     investmentRatesCache.lastError=error?.message||'Falha ao consultar CDI.';
+    investmentRatesCache.failedFor=loadKey;
     console.warn('[MCF] Não foi possível atualizar a série CDI do Banco Central:',error);
   }finally{
     if(investmentRatesCache.loadingFor===loadKey)delete investmentRatesCache.loadingFor;
   }
 }
-function investmentPeriodDays(item){
-  /* CDI é contado por observações/dias úteis; demais modalidades por dias corridos. */
-  const periods=item.mode==='cdi'
-    ?{daily:1,weekly:5,monthly:21,annual:252}
-    :{daily:1,weekly:7,monthly:30,annual:365};
-  return periods[item.period]||1;
+function investmentPeriodEnd(startDate,period,anchorDay=null,anchorMonth=null){
+  if(!validDate(startDate))return startDate;
+  const [year,month,day]=startDate.split('-').map(Number);
+  const targetDay=Number.isInteger(anchorDay)?anchorDay:day;
+  const targetMonth=Number.isInteger(anchorMonth)?anchorMonth:month;
+  const date=new Date(Date.UTC(year,month-1,day));
+  if(period==='daily')date.setUTCDate(date.getUTCDate()+1);
+  else if(period==='weekly')date.setUTCDate(date.getUTCDate()+7);
+  else if(period==='monthly'){
+    const nextMonth=date.getUTCMonth()+1;
+    date.setUTCDate(1);
+    date.setUTCMonth(nextMonth);
+    const lastDay=new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth()+1,0)).getUTCDate();
+    date.setUTCDate(Math.min(targetDay,lastDay));
+  }else if(period==='annual'){
+    date.setUTCFullYear(date.getUTCFullYear()+1);
+    date.setUTCMonth(targetMonth-1);
+    const lastDay=new Date(Date.UTC(date.getUTCFullYear(),targetMonth,0)).getUTCDate();
+    date.setUTCDate(Math.min(targetDay,lastDay));
+  }else date.setUTCDate(date.getUTCDate()+1);
+  return date.toISOString().slice(0,10);
 }
-function investmentPeriodDailyRate(item,cdiDailyPercent){
+function investmentPeriodDailyRate(item,cdiDailyPercent,periodStart,periodEnd){
   if(item.mode==='cdi'){
     if(!Number.isFinite(cdiDailyPercent)||cdiDailyPercent<0)return 0;
-    /* SGS 12: taxa CDI em percentual ao dia. Ex.: 120% multiplica por 1,20. */
+    /* SGS série 12 já fornece a taxa CDI diária em percentual.
+       Aplica-se somente o percentual do CDI informado pelo usuário. */
     return (cdiDailyPercent/100)*(Number(item.rate||0)/100);
   }
-  /* A taxa cadastrada é efetiva para o período escolhido. Converte para taxa diária equivalente. */
+  /* A taxa informada é efetiva para o período escolhido. A conversão usa
+     a duração real do período (inclusive meses de 28, 29, 30 ou 31 dias). */
   const periodRate=Number(item.rate||0)/100;
-  const days=investmentPeriodDays(item);
+  const days=investmentDays(periodStart,periodEnd);
   if(!Number.isFinite(periodRate)||periodRate<0||days<=0)return 0;
   return Math.pow(1+periodRate,1/days)-1;
 }
 function investmentLotsAtDate(item,asOf=today()){
   const valuationDate=investmentValuationDate(item,asOf);
-  const periodDays=investmentPeriodDays(item);
   const events=[
     ...investmentDeposits(item).map(x=>({...x,kind:'deposit'})),
     ...investmentWithdrawals(item).map(x=>({...x,kind:'withdrawal'}))
@@ -836,21 +854,27 @@ function investmentLotsAtDate(item,asOf=today()){
   const lots=[];
   let cursor=0,realizedTax=0;
   const days=investmentDays(item.date,valuationDate);
+
   for(let day=0;day<=days;day++){
     const dt=new Date(`${item.date}T12:00:00Z`);
     dt.setUTCDate(dt.getUTCDate()+day);
     const key=dt.toISOString().slice(0,10);
 
-    /* Movimentações do dia são aplicadas antes do rendimento daquele dia. */
+    /* Aportes e resgates são processados na própria data do evento. */
     while(cursor<events.length&&events[cursor].date===key){
       const event=events[cursor++];
       if(event.kind==='deposit'){
+        const [anchorYear,anchorMonth,anchorDay]=event.date.split('-').map(Number);
+        const next=investmentPeriodEnd(event.date,item.period,anchorDay,anchorMonth);
         lots.push({
           principal:event.value,
           value:event.value,
           periodValue:event.value,
           date:event.date,
-          periodElapsed:0
+          periodStart:event.date,
+          periodAnchorDay:anchorDay,
+          periodAnchorMonth:anchorMonth,
+          nextCapitalizationDate:next
         });
         continue;
       }
@@ -858,10 +882,15 @@ function investmentLotsAtDate(item,asOf=today()){
       let remaining=event.value;
       for(const lot of lots){
         if(remaining<=0.0000001)break;
-        /* O resgate encerra o período em curso e inclui o rendimento já acumulado. */
+        /* Um resgate encerra o período em curso e inclui o rendimento
+           acumulado até a véspera do resgate no saldo resgatável. */
         lot.value=Number(lot.periodValue??lot.value);
         lot.periodValue=lot.value;
-        lot.periodElapsed=0;
+        lot.periodStart=event.date;
+        const [eventYear,eventMonth,eventDay]=event.date.split('-').map(Number);
+        lot.periodAnchorDay=eventDay;
+        lot.periodAnchorMonth=eventMonth;
+        lot.nextCapitalizationDate=investmentPeriodEnd(event.date,item.period,eventDay,eventMonth);
         const available=Math.max(0,lot.value);
         const take=Math.min(available,remaining);
         if(take<=0)continue;
@@ -881,22 +910,31 @@ function investmentLotsAtDate(item,asOf=today()){
       }
     }
 
-    if(key===valuationDate)break;
-    const cdiRate=item.mode==='cdi'?investmentRatesCache[key]:undefined;
-    const dailyRate=investmentPeriodDailyRate(item,cdiRate);
-    if(dailyRate<=0)continue;
-
+    /* A data de avaliação é inclusiva para capitalizações que vencem hoje,
+       mas não acrescenta rendimento de um dia que ainda não terminou. */
     for(const lot of lots){
       if(lot.value<=0)continue;
-      /* Capitalização composta dentro do período; o capital contábil é atualizado ao fechar o período. */
-      const base=Number(lot.periodValue??lot.value);
-      lot.periodValue=base*(1+dailyRate);
-      lot.periodElapsed=(lot.periodElapsed||0)+1;
-      if(lot.periodElapsed>=periodDays){
-        lot.value=lot.periodValue;
+      if(key>=lot.nextCapitalizationDate){
+        lot.value=Number(lot.periodValue??lot.value);
         lot.periodValue=lot.value;
-        lot.periodElapsed=0;
+        lot.periodStart=lot.nextCapitalizationDate;
+        lot.nextCapitalizationDate=investmentPeriodEnd(
+          lot.periodStart,item.period,lot.periodAnchorDay,lot.periodAnchorMonth
+        );
       }
+    }
+    if(key===valuationDate)break;
+
+    const cdiRate=item.mode==='cdi'?investmentRatesCache[key]:undefined;
+    for(const lot of lots){
+      if(lot.value<=0)continue;
+      const dailyRate=investmentPeriodDailyRate(
+        item,cdiRate,lot.periodStart,lot.nextCapitalizationDate
+      );
+      if(dailyRate<=0)continue;
+      /* O rendimento cresce diariamente; o capital principal exibido só
+         muda quando a data de fechamento da periodicidade é alcançada. */
+      lot.periodValue=Number(lot.periodValue??lot.value)*(1+dailyRate);
     }
   }
 
@@ -950,7 +988,11 @@ function renderInvestments(){
   $('investmentNet')&&( $('investmentNet').textContent=money(net));
   $('investmentList').innerHTML=summaries.length?summaries.map(({item,summary})=>`<article class="record"><div class="record-main"><div class="record-title">${escapeHTML(item.name)}</div><small>${investmentTypeLabel(item.type)} · ${item.mode==='cdi'?`${item.rate}% do CDI · apuração ${periodLabel(item.period)}`:`${item.rate}% do valor investido · ${periodLabel(item.period)}`} · Aplicado em ${dateBR(item.date)}</small><small>Capital aplicado: ${money(summary.capital)} · Capital já capitalizado: ${money(summary.capitalized)} · Rendimento bruto: ${money(summary.profit)}</small><small>IR estimado: ${money(summary.tax)} · Líquido: ${money(summary.net)}</small><span class="status ${item.active?'completed':'pending'}">${item.active?'Ativo':'Encerrado'}</span></div><div class="record-side"><strong>${money(summary.net)}</strong><div class="record-actions"><button class="mini secondary" data-invest-action="deposit" data-id="${escapeHTML(item.id)}">Novo aporte</button><button class="mini secondary" data-invest-action="withdraw" data-id="${escapeHTML(item.id)}">Resgatar</button><button class="mini secondary" data-invest-action="history" data-id="${escapeHTML(item.id)}">Histórico</button><button class="mini secondary" data-invest-action="edit" data-id="${escapeHTML(item.id)}">Editar</button><button class="mini danger" data-invest-action="delete" data-id="${escapeHTML(item.id)}">Excluir</button></div></div></article>`).join(''):'<p class="muted">Nenhum investimento cadastrado.</p>';
   renderInvestmentReports();
-  if(investments.some(x=>x.mode==='cdi')&&!investmentRatesCache.loadedFor){loadInvestmentCDI().then(()=>renderInvestments());}
+  const cdiStart=investments.filter(x=>x.mode==='cdi').map(x=>x.date).sort()[0];
+  const cdiLoadKey=cdiStart?`${cdiStart}:${today()}`:null;
+  if(cdiLoadKey&&investmentRatesCache.loadedFor!==cdiLoadKey&&investmentRatesCache.loadingFor!==cdiLoadKey&&investmentRatesCache.failedFor!==cdiLoadKey){
+    loadInvestmentCDI().then(()=>renderInvestments());
+  }
 }
 function investmentTypeLabel(t){return ({cdb:'CDB',lci:'LCI',lca:'LCA',tesouro:'Tesouro Direto',poupanca:'Poupança',outro:'Outro'})[t]||'Outro';}
 function periodLabel(p){return ({daily:'diária',weekly:'semanal',monthly:'mensal',annual:'anual'})[p]||'não definida';}
@@ -1226,7 +1268,13 @@ async function boot(){
     showMessage(e.message);
   }
 }
-window.addEventListener('online',()=>{if(currentUser&&cryptoKey)syncNow().catch(e=>setStatus(`Sincronização pendente: ${e.message}`));});
+window.addEventListener('online',()=>{
+  if(currentUser&&cryptoKey)syncNow().catch(e=>setStatus(`Sincronização pendente: ${e.message}`));
+  if(cryptoKey&&investments.some(x=>x.mode==='cdi')){
+    delete investmentRatesCache.failedFor;
+    loadInvestmentCDI().then(()=>renderInvestments());
+  }
+});
 window.addEventListener('error',e=>console.error('[MCF] Erro JavaScript:',e.error||e.message));
 window.addEventListener('unhandledrejection',e=>console.error('[MCF] Falha assíncrona:',e.reason));
 if('serviceWorker'in navigator&&window.isSecureContext){
