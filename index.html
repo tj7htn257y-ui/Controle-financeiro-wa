@@ -503,14 +503,14 @@
         <input id="investmentRate" type="number" min="0" step="0.01"
           value="100" inputmode="decimal">
 
-        <div id="investmentPeriodWrap">
+        <div id="investmentPeriodWrap" class="investment-period-field">
           <label for="investmentPeriod">Periodicidade do rendimento</label>
           <select id="investmentPeriod">
             <option value="daily">Diária</option>
             <option value="monthly">Mensal</option>
             <option value="annual" selected>Anual</option>
           </select>
-          <small id="investmentPeriodHelp" class="muted">Escolha se a taxa informada é diária, mensal ou anual.</small>
+          <small id="investmentPeriodHelp" class="muted">Para taxa fixa, escolha se a taxa é diária, mensal ou anual. No percentual do CDI, o cálculo acompanha a taxa diária oficial do Banco Central.</small>
         </div>
 
         <label for="investmentMaturity">Vencimento (opcional)</label>
@@ -589,7 +589,7 @@
 
   </main>
 
-  <script src="./app.js?v=13.4"></script>
+  <script src="./app.js?v=13.7"></script>
 
 </body>
 </html>
