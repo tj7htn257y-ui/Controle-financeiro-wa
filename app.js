@@ -1,7 +1,7 @@
 'use strict';
 
 /*
- * Meu Controle Financeiro — versão 14.8 (CDI BCB SGS 12, apuração sem composição dentro do período, IR regressivo, coerência capital/bruto/IR/líquido)
+ * Meu Controle Financeiro — versão 15.0 (CDI BCB SGS 12, apuração sem composição dentro do período, IR regressivo, coerência capital/bruto/IR/líquido, ponte de comandos da Piridona, Contas do mês, parcelamento, contas fixas, previsto e vencimentos)
  * Supabase Auth + cofre criptografado + IndexedDB + sincronização Realtime.
  *
  * Compatibilidade do cofre:
@@ -106,6 +106,149 @@ function effectiveDate(item){
   if(item.status==='pending')return item.date;
   return validDate(item.settledAt)?item.settledAt:item.date;
 }
+
+/* v15: parcelamento, contas fixas, previsto, vencimentos, backup. */
+function addMonthKey(monthStr,n){
+  const [y,m]=monthStr.split('-').map(Number);
+  const d=new Date(Date.UTC(y,m-1+n,1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth()+1).padStart(2,'0')}`;
+}
+function daysInMonth(monthStr){
+  const [y,m]=monthStr.split('-').map(Number);
+  return new Date(Date.UTC(y,m,0)).getUTCDate();
+}
+function addMonthsClamped(dateStr,months){
+  const [y,m,d]=dateStr.split('-').map(Number);
+  const target=new Date(Date.UTC(y,m-1+months,1));
+  const ty=target.getUTCFullYear(),tm=target.getUTCMonth()+1;
+  const day=Math.min(d,new Date(Date.UTC(ty,tm,0)).getUTCDate());
+  return `${ty}-${String(tm).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
+}
+function splitInstallments(total,n){
+  const cents=Math.round(Number(total)*100);
+  const base=Math.floor(cents/n),rest=cents-base*n;
+  return Array.from({length:n},(_,i)=>(base+(i===n-1?rest:0))/100);
+}
+function parcelSiblings(item){
+  if(!item||!item.groupId)return [];
+  return records.filter(r=>r.groupId===item.groupId).sort((a,b)=>a.date.localeCompare(b.date));
+}
+function parcelInfo(item){
+  const s=parcelSiblings(item);
+  if(s.length<2)return null;
+  const idx=s.findIndex(r=>r.id===item.id);
+  return idx<0?null:{index:idx+1,total:s.length,siblings:s};
+}
+function stripParcelSuffix(desc){return String(desc||'').replace(/ - parcela \d+\/\d+$/,'');}
+function investmentMonthProfit(item,monthStr){
+  if(!/^\d{4}-\d{2}$/.test(monthStr||''))return 0;
+  const [year,month]=monthStr.split('-').map(Number);
+  const monthStart=`${monthStr}-01`;
+  const monthEnd=new Date(Date.UTC(year,month,0)).toISOString().slice(0,10);
+  const todayDate=today();
+  const periodEnd=todayDate<monthEnd?todayDate:monthEnd;
+  if(monthStart>todayDate)return 0;
+  const previousDate=new Date(Date.UTC(year,month-1,1)-86400000).toISOString().slice(0,10);
+  const before=investmentGross(item,previousDate).gross;
+  const after=investmentGross(item,periodEnd).gross;
+  const deposits=investmentDeposits(item).filter(m=>m.date>=monthStart&&m.date<=periodEnd).reduce((s,m)=>s+Number(m.value||0),0);
+  const withdrawals=investmentWithdrawals(item).filter(m=>m.date>=monthStart&&m.date<=periodEnd).reduce((s,m)=>s+Number(m.value||0),0);
+  return after-before-deposits+withdrawals;
+}
+function irBandNote(item){
+  if(investmentIsTaxExempt(item))return 'Isento de IR (LCI, LCA ou poupança).';
+  const pct=r=>(r*100).toLocaleString('pt-BR',{maximumFractionDigits:1})+'%';
+  const days=investmentDays(item.date,today());
+  const bands=[[180,0.225,0.20],[360,0.20,0.175],[720,0.175,0.15]];
+  for(const [limit,rate,next] of bands){
+    if(days<=limit){
+      const remaining=limit-days+1;
+      if(remaining<=60)return `IR atual ${pct(rate)} · muda para ${pct(next)} em ${remaining} dia${remaining===1?'':'s'} (após ${limit} dias de aplicação).`;
+      return `IR atual ${pct(rate)} (faixa até ${limit} dias).`;
+    }
+  }
+  return 'IR atual 15% (menor faixa do regressivo).';
+}
+const BACKUP_KEY='mcf-last-backup';
+function lastBackupDaysAgo(){
+  try{
+    const raw=localStorage.getItem(BACKUP_KEY);
+    if(!raw||!validDate(raw))return null;
+    return Math.floor((Date.parse(`${today()}T12:00:00Z`)-Date.parse(`${raw}T12:00:00Z`))/86400000);
+  }catch(_){return null;}
+}
+function renderBackupReminder(){
+  const days=lastBackupDaysAgo();
+  const text=days===null?'Você ainda não exportou um backup neste aparelho. Exporte um em Ajustes → Segurança e backup.':(days>30?`Último backup há ${days} dias. Exporte um backup em Ajustes → Segurança e backup.`:'');
+  const r=$('backupReminder');if(r){r.textContent=text;r.classList.toggle('hidden',!text);}
+  const n=$('backupNotice');if(n){n.textContent=text;n.classList.toggle('hidden',!text);}
+}
+let recurringEnsuring=false;
+async function ensureRecurringForMonth(targetMonth){
+  if(!/^\d{4}-\d{2}$/.test(targetMonth||''))return;
+  if(recurringEnsuring)return;
+  if(targetMonth>addMonthKey(currentMonth(),1))return;
+  const series=new Map();
+  records.filter(i=>i.recurring===true).forEach(i=>{
+    const key=i.groupId||`legacy:${i.desc}|${i.value}|${i.category}`;
+    if(!series.has(key))series.set(key,[]);
+    series.get(key).push(i);
+  });
+  const toAdd=[];
+  series.forEach(list=>{
+    const groupId=list[0].groupId||randomId();
+    list.forEach(i=>{if(!i.groupId)i.groupId=groupId;});
+    const sorted=[...list].sort((a,b)=>a.date.localeCompare(b.date));
+    const latest=sorted[sorted.length-1];
+    const latestMonth=latest.date.slice(0,7);
+    if(latestMonth>=targetMonth)return;
+    if(addMonthKey(latestMonth,1)!==targetMonth)return;
+    if(records.some(i=>i.groupId===groupId&&i.date.slice(0,7)===targetMonth))return;
+    if(toAdd.some(i=>i.groupId===groupId))return;
+    const day=Math.min(Number(latest.date.slice(8,10)),daysInMonth(targetMonth));
+    toAdd.push({id:randomId(),desc:stripParcelSuffix(latest.desc),value:latest.value,type:latest.type,category:latest.category,date:`${targetMonth}-${String(day).padStart(2,'0')}`,status:'pending',settledAt:null,updatedAt:Date.now(),groupId,recurring:true});
+  });
+  if(!toAdd.length)return;
+  recurringEnsuring=true;
+  const old=records;
+  records=[...records,...toAdd];
+  try{await persist();render();}catch(e){records=old;}finally{recurringEnsuring=false;}
+}
+function renderRecurringList(){
+  const box=$('recurringList');if(!box)return;
+  const series=new Map();
+  records.filter(i=>i.recurring===true).forEach(i=>{
+    const key=i.groupId||`legacy:${i.desc}|${i.value}|${i.category}`;
+    if(!series.has(key))series.set(key,[]);
+    series.get(key).push(i);
+  });
+  if(!series.size){box.innerHTML='<p class="muted">Nenhuma conta fixa mensal. Marque “Conta fixa mensal” ao lançar uma conta para ela se repetir todo mês.</p>';return;}
+  box.innerHTML=[...series.values()].map(list=>{
+    const latest=[...list].sort((a,b)=>a.date.localeCompare(b.date)).pop();
+    const key=latest.groupId||`legacy:${latest.desc}|${latest.value}|${latest.category}`;
+    return `<div class="record"><div class="record-main"><div class="record-title">${escapeHTML(stripParcelSuffix(latest.desc))}</div><small>${money(latest.value)} · ${escapeHTML(latest.category)} · próxima cópia no mês seguinte</small></div><div class="record-side"><button class="mini secondary" data-recurring-stop="${escapeHTML(key)}" type="button">Parar repetição</button></div></div>`;
+  }).join('');
+}
+async function stopRecurring(key){
+  if(!key)return;
+  const old=records;
+  let changed=false;
+  records=records.map(i=>{
+    const k=i.groupId||`legacy:${i.desc}|${i.value}|${i.category}`;
+    if(i.recurring===true&&k===key){changed=true;return {...i,recurring:false,updatedAt:Date.now()};}
+    return i;
+  });
+  if(!changed)return;
+  try{await persist();render();}catch(e){records=old;alert(`Não foi possível parar a repetição: ${e.message}`);}
+}
+function renderDueSoon(){
+  const box=$('dueSoonList');if(!box)return;
+  const start=today();
+  const end=new Date(Date.parse(`${start}T12:00:00Z`)+7*86400000).toISOString().slice(0,10);
+  const due=records.filter(i=>i.status==='pending'&&i.date>=start&&i.date<=end).sort((a,b)=>a.date.localeCompare(b.date));
+  box.innerHTML=due.length?due.map(i=>recordHTML(i,false,true)).join(''):'<p class="muted">Nada vencendo nos próximos 7 dias.</p>';
+}
+
 
 /* Carrega a biblioteca oficial Supabase v2. */
 function loadSupabaseLibrary(){
@@ -220,7 +363,7 @@ function normalizeRecords(list){
     const settledAt=status==='pending'?null:(validDate(item.settledAt)?item.settledAt:date);
     const updatedAt=Number(item.updatedAt||0);
     if(!Number.isFinite(updatedAt)||updatedAt<0)throw new Error('Data de atualização inválida.');
-    return {id,desc,value,type,category:String(item.category||'Outros').slice(0,100),date,status,settledAt,updatedAt};
+    return {id,desc,value,type,category:String(item.category||'Outros').slice(0,100),date,status,settledAt,updatedAt,groupId:typeof item.groupId==='string'&&item.groupId?item.groupId.slice(0,100):undefined,recurring:item.recurring===true};
   });
 }
 function normalizePlan(source){
@@ -613,15 +756,21 @@ function showTab(tab){
   document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));
   if(tab==='planning')renderPlanning();
   if(tab==='expenses')renderExpenses();
+  if(tab==='add')renderRecurringList();
   if(tab==='investments')renderInvestments();
   if(tab==='investments')renderInvestments();
 }
 window.showTab=showTab;
 function statusLabel(i){return i.type==='in'?(i.status==='received'?'Recebido':'A receber'):(i.status==='paid'?'Pago':'A pagar');}
-function recordHTML(item,actions=true){
+function recordHTML(item,actions=true,home=false){
   const toggleText=item.status==='pending'?(item.type==='in'?'Marcar recebido':'Marcar paga'):(item.type==='in'?'Voltar para a receber':'Voltar para pendente');
   const settlement=item.status!=='pending'&&validDate(item.settledAt)&&item.settledAt!==item.date?` · ${item.type==='in'?'Recebido':'Pago'} em ${dateBR(item.settledAt)}`:'';
-  return `<article class="record${item.type==='out'&&item.status==='paid'?' record-paid':''}"><div class="record-main"><div class="record-title">${escapeHTML(item.desc)}</div><small>Data: ${dateBR(item.date)}${settlement} · ${escapeHTML(item.category)}</small><span class="status ${item.status==='pending'?'pending':'completed'}">${statusLabel(item)}</span></div><div class="record-side"><strong class="amount ${item.type}">${item.type==='in'?'+':'−'} ${money(item.value)}</strong>${actions?`<div class="record-actions"><button class="mini secondary" data-action="toggle" data-id="${escapeHTML(item.id)}">${toggleText}</button><button class="mini secondary" data-action="edit" data-id="${escapeHTML(item.id)}">Editar</button><button class="mini danger" data-action="delete" data-id="${escapeHTML(item.id)}">Excluir</button></div>`:''}</div></article>`;
+  const parcel=parcelInfo(item);
+  const parcelText=parcel?` · <span class="parcel-tag">Parcela ${parcel.index} de ${parcel.total}</span>`:'';
+  const groupBtns=parcel?`<button class="mini secondary" data-action="edit-group" data-id="${escapeHTML(item.id)}">Editar grupo</button><button class="mini danger" data-action="delete-group" data-id="${escapeHTML(item.id)}">Excluir grupo</button>`:'';
+  const homeBtns=`<div class="record-actions"><button class="mini secondary" data-action="toggle" data-id="${escapeHTML(item.id)}">${toggleText}</button></div>`;
+  const fullBtns=`<div class="record-actions"><button class="mini secondary" data-action="toggle" data-id="${escapeHTML(item.id)}">${toggleText}</button><button class="mini secondary" data-action="edit" data-id="${escapeHTML(item.id)}">Editar</button><button class="mini danger" data-action="delete" data-id="${escapeHTML(item.id)}">Excluir</button>${groupBtns}</div>`;
+  return `<article class="record${item.type==='out'&&item.status==='paid'?' record-paid':''}"><div class="record-main"><div class="record-title">${escapeHTML(item.desc)}</div><small>Data: ${dateBR(item.date)}${settlement}${parcelText} · ${escapeHTML(item.category)}</small><span class="status ${item.status==='pending'?'pending':'completed'}">${statusLabel(item)}</span></div><div class="record-side"><strong class="amount ${item.type}">${item.type==='in'?'+':'−'} ${money(item.value)}</strong>${home?homeBtns:(actions?fullBtns:'')}</div></article>`;
 }
 function monthRecords(ref=currentMonth()){return records.filter(i=>effectiveDate(i).slice(0,7)===ref);}
 let homePaymentFilter='pending';
@@ -640,7 +789,7 @@ function renderHomePayments(){
   const sorted=[...selected].sort((a,b)=>b.date.localeCompare(a.date));
   if($('homePaymentList')){
     $('homePaymentList').innerHTML=sorted.length
-      ?sorted.map(item=>recordHTML(item,false)).join('')
+      ?sorted.map(item=>recordHTML(item,false,true)).join('')
       :`<p class="muted">${homePaymentFilter==='pending'?'Não há contas pendentes neste mês.':'Nenhuma conta paga neste mês.'}</p>`;
   }
 }
@@ -657,11 +806,20 @@ function render(){
   if($('income'))$('income').textContent=money(income);
   if($('expense'))$('expense').textContent=money(expense);
   if($('pendingSummary'))$('pendingSummary').textContent=`Pendente: ${money(pendingOut)} a pagar · ${money(pendingIn)} a receber`;
+  const previstoIn=income+pendingIn,previstoOut=expense+pendingOut,previsto=previstoIn-previstoOut;
+  if($('previstoSummary'))$('previstoSummary').innerHTML=`Saldo previsto do mês: <strong class="${previsto<0?'negative':''}">${money(previsto)}</strong> (receita prevista ${money(previstoIn)} − despesa prevista ${money(previstoOut)})`;
   const target=income*goalPercent/100;
   if($('goalText'))$('goalText').textContent=`Meta: ${goalPercent}% da renda recebida (${money(target)}). Saldo realizado: ${money(income-expense)}.`;
-  if($('goalProgress'))$('goalProgress').value=target>0?Math.max(0,Math.min(100,(income-expense)/target*100)):0;
+  const goalPct=target>0?Math.max(0,Math.min(100,(income-expense)/target*100)):0;
+  if($('goalProgress'))$('goalProgress').value=goalPct;
+  if($('goalRing'))$('goalRing').style.setProperty('--p',`${goalPct}%`);
+  if($('goalRingText'))$('goalRingText').textContent=`${Math.round(goalPct)}%`;
   if($('goalPercent'))$('goalPercent').value=goalPercent;
   renderHomePayments();
+  renderDueSoon();
+  renderBackupReminder();
+  renderRecurringList();
+  ensureRecurringForMonth(currentMonth());
   renderPlanning();renderExpenses();renderInvestments();
 }
 function getPlanIncome(){
@@ -698,7 +856,8 @@ function handlePlanInput(event){
 function renderExpenses(){
   if(!$('expenseList'))return;
   const selected=$('expenseMonth')?.value||currentMonth(),query=($('expenseSearch')?.value||'').trim().toLocaleLowerCase('pt-BR');
-  const filtered=records.filter(i=>i.date.slice(0,7)===selected&&(!query||i.desc.toLocaleLowerCase('pt-BR').includes(query)||i.category.toLocaleLowerCase('pt-BR').includes(query))).sort((a,b)=>{
+  const catFilter=$('expenseCategory')?.value||'',statusFilter=$('expenseStatus')?.value||'';
+  const filtered=records.filter(i=>i.date.slice(0,7)===selected&&(!query||i.desc.toLocaleLowerCase('pt-BR').includes(query)||i.category.toLocaleLowerCase('pt-BR').includes(query))&&(!catFilter||i.category===catFilter)&&(!statusFilter||i.status===statusFilter)).sort((a,b)=>{
     const aPaid=a.type==='out'&&a.status==='paid'?1:0;
     const bPaid=b.type==='out'&&b.status==='paid'?1:0;
     return aPaid-bPaid||b.date.localeCompare(a.date);
@@ -707,6 +866,8 @@ function renderExpenses(){
   const toReceive=filtered.filter(i=>i.type==='in'&&i.status==='pending').reduce((s,i)=>s+i.value,0);
   if($('expenseTotals'))$('expenseTotals').textContent=`A pagar: ${money(toPay)} · A receber: ${money(toReceive)}`;
   $('expenseList').innerHTML=filtered.length?filtered.map(i=>recordHTML(i,true)).join(''):'<p class="muted">Nenhuma conta encontrada neste mês.</p>';
+  ensureRecurringForMonth(selected);
+  renderRecurringList();
 }
 
 /* Lançamentos */
@@ -720,6 +881,8 @@ function resetEntryForm(){
   if($('type'))$('type').value='out';
   if($('category'))$('category').value='Moradia';
   if($('recordStatus'))$('recordStatus').value='pending';
+  if($('installments'))$('installments').value='1';
+  if($('recurringCheckbox'))$('recurringCheckbox').checked=false;
 }
 function editRecord(id){
   const item=records.find(i=>i.id===id);if(!item)return;
@@ -727,6 +890,8 @@ function editRecord(id){
   $('entryTitle').textContent='Editar lançamento';$('saveBtn').textContent='Salvar alterações';
   $('desc').value=item.desc;$('value').value=item.value;$('date').value=item.date;
   $('type').value=item.type;$('category').value=item.category;$('recordStatus').value=item.status;
+  if($('installments'))$('installments').value='1';
+  if($('recurringCheckbox'))$('recurringCheckbox').checked=item.recurring===true;
   showTab('add');
 }
 async function saveRecord(){
@@ -736,10 +901,25 @@ async function saveRecord(){
   if(!validDate(date))return alert('Informe uma data válida.');
   if(!['in','out'].includes(type))return alert('Selecione o tipo do lançamento.');
   if(!['pending','paid','received'].includes(status)||(type==='out'&&status==='received')||(type==='in'&&status==='paid'))return alert('A situação não corresponde ao tipo do lançamento.');
+  const installmentsRaw=Number($('installments')?.value||1);
+  const installments=editingId?1:(Number.isInteger(installmentsRaw)&&installmentsRaw>=1&&installmentsRaw<=60?installmentsRaw:1);
+  const recurring=Boolean($('recurringCheckbox')?.checked);
+  const category=$('category').value||'Outros';
   const old=records,existing=editingId?records.find(i=>i.id===editingId):null;
-  const settledAt=status==='pending'?null:(existing&&existing.status!=='pending'&&validDate(existing.settledAt)?existing.settledAt:today());
-  const entry={id:existing?existing.id:randomId(),desc,value,type,category:$('category').value||'Outros',date,status,settledAt,updatedAt:Date.now()};
-  records=existing?records.map(i=>i.id===existing.id?entry:i):[...records,entry];
+  if(existing){
+    const settledAt=status==='pending'?null:(existing.status!=='pending'&&validDate(existing.settledAt)?existing.settledAt:today());
+    const entry={id:existing.id,desc,value,type,category,date,status,settledAt,updatedAt:Date.now(),groupId:existing.groupId,recurring};
+    records=records.map(i=>i.id===existing.id?entry:i);
+  }else if(installments>1){
+    const groupId=randomId();
+    const parts=splitInstallments(value,installments);
+    const entries=parts.map((part,i)=>({id:randomId(),desc:`${desc} - parcela ${i+1}/${installments}`,value:part,type,category,date:addMonthsClamped(date,i),status:'pending',settledAt:null,updatedAt:Date.now(),groupId,recurring:false}));
+    records=[...records,...entries];
+  }else{
+    const settledAt=status==='pending'?null:today();
+    const entry={id:randomId(),desc,value,type,category,date,status,settledAt,updatedAt:Date.now(),groupId:recurring?randomId():undefined,recurring};
+    records=[...records,entry];
+  }
   try{
     await persist();
     resetEntryForm();
@@ -754,6 +934,36 @@ async function handleRecordAction(event){
   const button=event.target.closest('button[data-action]');if(!button)return;
   const id=button.dataset.id,item=records.find(i=>i.id===id);if(!item)return;
   if(button.dataset.action==='edit')return editRecord(id);
+  if(button.dataset.action==='delete-group'){
+    const info=parcelInfo(item);if(!info)return;
+    if(!confirm(`Excluir as ${info.total} parcelas de "${stripParcelSuffix(item.desc)}"? Esta ação não poderá ser desfeita.`))return;
+    const old=records,oldDeleted=deletedIds;
+    const ids=new Set(info.siblings.map(s=>s.id));
+    records=records.filter(i=>!ids.has(i.id));deletedIds=[...new Set([...deletedIds,...ids])].slice(-100000);
+    try{await persist();render();}
+    catch(e){records=old;deletedIds=oldDeleted;alert(`Não foi possível excluir: ${e.message}`);}
+    return;
+  }
+  if(button.dataset.action==='edit-group'){
+    const info=parcelInfo(item);if(!info)return;
+    const base=prompt('Nova descrição do grupo de parcelas:',stripParcelSuffix(item.desc));
+    if(base===null||!base.trim())return;
+    const totalRaw=prompt('Novo valor total do grupo (R$) — deixe igual para só renomear:',String(info.siblings.reduce((s,s2)=>s+s2.value,0).toFixed(2)));
+    const old=records;
+    let values=null;
+    if(totalRaw!==null&&totalRaw.trim()!==''){
+      const total=Number(totalRaw.replace(',','.'));
+      if(!Number.isFinite(total)||total<=0)return alert('Informe um valor total maior que zero.');
+      values=splitInstallments(total,info.total);
+    }
+    records=records.map(r=>{
+      const pos=info.siblings.findIndex(s=>s.id===r.id);if(pos<0)return r;
+      return {...r,desc:`${base.trim()} - parcela ${pos+1}/${info.total}`,value:values?values[pos]:r.value,updatedAt:Date.now()};
+    });
+    try{await persist();render();}
+    catch(e){records=old;alert(`Não foi possível editar o grupo: ${e.message}`);}
+    return;
+  }
   if(button.dataset.action==='delete'){
     if(!confirm(`Excluir "${item.desc}"? Esta ação não poderá ser desfeita.`))return;
     const old=records,oldDeleted=deletedIds;
@@ -1104,7 +1314,7 @@ function renderInvestments(){
   $('investmentTax')&&( $('investmentTax').textContent=money(tax));
   $('investmentRealizedTax')&&( $('investmentRealizedTax').textContent=money(realizedTax));
   $('investmentNet')&&( $('investmentNet').textContent=money(net));
-  $('investmentList').innerHTML=summaries.length?summaries.map(({item,summary})=>`<article class="record"><div class="record-main"><div class="record-title">${escapeHTML(item.name)}</div><small>${investmentTypeLabel(item.type)} · ${item.mode==='cdi'?`${item.rate}% do CDI · apuração ${periodLabel(item.period)}`:`${item.rate}% do valor investido · ${periodLabel(item.period)}`} · Aplicado em ${dateBR(item.date)}</small><small>Capital aplicado: ${money(summary.capital)} · Capital bruto capitalizado: ${money(summary.capitalized)} · Rendimento bruto: ${money(summary.profit)}</small><small>IR estimado sobre saldo aplicado: ${money(summary.tax)} · Rendimento líquido: ${money(summary.netProfit)} · IR apurado em resgates: ${money(summary.realizedTax)} · Líquido: ${money(summary.net)}</small><span class="status ${item.active?'completed':'pending'}">${item.active?'Ativo':'Encerrado'}</span></div><div class="record-side"><strong>${money(summary.net)}</strong><div class="record-actions"><button class="mini secondary" data-invest-action="deposit" data-id="${escapeHTML(item.id)}">Novo aporte</button><button class="mini secondary" data-invest-action="withdraw" data-id="${escapeHTML(item.id)}">Resgatar</button><button class="mini secondary" data-invest-action="history" data-id="${escapeHTML(item.id)}">Histórico</button><button class="mini secondary" data-invest-action="edit" data-id="${escapeHTML(item.id)}">Editar</button><button class="mini danger" data-invest-action="delete" data-id="${escapeHTML(item.id)}">Excluir</button></div></div></article>`).join(''):'<p class="muted">Nenhum investimento cadastrado.</p>';
+  $('investmentList').innerHTML=summaries.length?summaries.map(({item,summary})=>`<article class="record"><div class="record-main"><div class="record-title">${escapeHTML(item.name)}</div><small>${investmentTypeLabel(item.type)} · ${item.mode==='cdi'?`${item.rate}% do CDI · apuração ${periodLabel(item.period)}`:`${item.rate}% do valor investido · ${periodLabel(item.period)}`} · Aplicado em ${dateBR(item.date)}</small><small>Capital aplicado: ${money(summary.capital)} · Capital bruto capitalizado: ${money(summary.capitalized)} · Rendimento bruto: ${money(summary.profit)}</small><small>IR estimado sobre saldo aplicado: ${money(summary.tax)} · Rendimento líquido: ${money(summary.netProfit)} · IR apurado em resgates: ${money(summary.realizedTax)} · Líquido: ${money(summary.net)}</small><small>Rendimento no mês: ${money(investmentMonthProfit(item,currentMonth()))}${item.maturity?` · Vencimento: ${dateBR(item.maturity)}`:' · Sem vencimento'}</small><small>${escapeHTML(irBandNote(item))}</small><span class="status ${item.active?'completed':'pending'}">${item.active?'Ativo':'Encerrado'}</span></div><div class="record-side"><strong>${money(summary.net)}</strong><div class="record-actions"><button class="mini secondary" data-invest-action="deposit" data-id="${escapeHTML(item.id)}">Novo aporte</button><button class="mini secondary" data-invest-action="withdraw" data-id="${escapeHTML(item.id)}">Resgatar</button><button class="mini secondary" data-invest-action="history" data-id="${escapeHTML(item.id)}">Histórico</button><button class="mini secondary" data-invest-action="edit" data-id="${escapeHTML(item.id)}">Editar</button><button class="mini danger" data-invest-action="delete" data-id="${escapeHTML(item.id)}">Excluir</button></div></div></article>`).join(''):'<p class="muted">Nenhum investimento cadastrado.</p>';
   renderInvestmentReports();
   const cdiStatus=$('investmentCdiStatus');
   if(cdiStatus){
@@ -1153,22 +1363,8 @@ function renderInvestmentReports(){
   const rows=[];
   investments.forEach(item=>{
     if(item.date>periodEnd)return;
-
-    /* Compara o saldo no fim do período com o saldo do dia anterior.
-       Depois remove aportes e devolve resgates para isolar somente o rendimento. */
-    const before=investmentGross(item,previousDate).gross;
-    const after=investmentGross(item,periodEnd).gross;
-
-    const deposits=investmentDeposits(item)
-      .filter(m=>m.date>=monthStart&&m.date<=periodEnd)
-      .reduce((sum,m)=>sum+Number(m.value||0),0);
-
-    const withdrawals=investmentWithdrawals(item)
-      .filter(m=>m.date>=monthStart&&m.date<=periodEnd)
-      .reduce((sum,m)=>sum+Number(m.value||0),0);
-
-    const profit=after-before-deposits+withdrawals;
-    rows.push({name:item.name,profit});
+    /* Rendimento do mês = diferença de saldo, sem aportes e com resgates devolvidos. */
+    rows.push({name:item.name,profit:investmentMonthProfit(item,selected)});
   });
 
   box.innerHTML=rows.length
@@ -1266,6 +1462,7 @@ async function exportBackup(){
   if(!cryptoKey)throw new Error('Desbloqueie o aplicativo primeiro.');
   const password=prompt('Confirme sua senha de acesso para criar o backup criptografado:');if(!password)return;
   const backup=await buildBackup(password),result=await shareOrDownloadBackup(backup);
+  if(result==='shared'||result==='download'){try{localStorage.setItem(BACKUP_KEY,today());}catch(_){}}
   if(result==='cancelled')return setStatus('Exportação cancelada.');
   alert(result==='shared'?'Compartilhamento concluído. Confira se escolheu Salvar em Arquivos.':'Download iniciado. Verifique o arquivo em Downloads/Arquivos.');
 }
@@ -1300,6 +1497,249 @@ async function importBackup(){
   }catch(e){
     alert(`Não foi possível restaurar: ${e.message}`);
   }
+}
+
+/* Distribuição e meta */
+/* Comandos da Piridona — gerenciar por voz/chat, versão 1 (14.9).
+ *
+ * Por que não há API remota nem acesso direto da assistente ao cofre:
+ * os dados ficam criptografados (AES-GCM, chave PBKDF2 da senha do
+ * usuário) no IndexedDB e no Supabase. A assistente NUNCA recebe a
+ * senha, a sessão do Supabase, o cofre criptografado ou a chave
+ * publicável. O fluxo é: 1) o usuário copia daqui um resumo em texto
+ * dos dados JÁ desbloqueados e cola no WhatsApp; 2) a assistente
+ * monta comandos em JSON; 3) o usuário cola os comandos aqui, confere
+ * a prévia e aplica — só o aplicativo, com o cofre já aberto, altera
+ * os dados, usando o persist() normal (local + sincronização Supabase).
+ * Nenhuma senha, salt, IV, blob criptografado ou chave sai daqui.
+ *
+ * Regra de segurança do lote: todos os comandos são validados sobre
+ * uma CÓPIA dos dados. Qualquer comando inválido rejeita o lote
+ * inteiro, antes de qualquer alteração.
+ */
+let piridonaCommandPreview=null;
+function piridonaStatusLabel(type,status){
+  if(status==='pending')return 'pendente';
+  if(type==='in')return status==='received'?'recebido':'a receber';
+  return status==='paid'?'pago':'a pagar';
+}
+function piridonaCheckStatus(type,status){
+  if(!['pending','paid','received'].includes(status))throw new Error('Situação inválida. Use pending, paid ou received.');
+  if((type==='out'&&status==='received')||(type==='in'&&status==='paid'))throw new Error('Situação incompatível com o tipo do lançamento.');
+}
+function piridonaFindRecord(list,cmd,label){
+  /* O campo "id" do comando pode ser o id do comando (ex.: "cmd-3") ou
+     o id do lançamento. Só vale como alvo quando existe um lançamento
+     com esse id; caso contrário, usa desc + date + value. */
+  if(typeof cmd.id==='string'&&cmd.id){
+    if(cmd.id.length>100)throw new Error(`${label}: id inválido.`);
+    const found=list.find(i=>i.id===cmd.id);
+    if(found)return found;
+  }
+  if(typeof cmd.desc!=='string'||!cmd.desc.trim()||!validDate(cmd.date)||!Number.isFinite(Number(cmd.value)))
+    throw new Error(`${label}: informe id ou desc + date + value para localizar o lançamento.`);
+  const matches=list.filter(i=>i.desc===cmd.desc.trim()&&i.date===cmd.date&&Number(i.value)===Number(cmd.value));
+  if(!matches.length)throw new Error(`${label}: lançamento "${cmd.desc.trim()}" em ${cmd.date} não encontrado.`);
+  if(matches.length>1)throw new Error(`${label}: mais de um lançamento igual a "${cmd.desc.trim()}" em ${cmd.date}. Informe o id.`);
+  return matches[0];
+}
+function piridonaFindInvestment(list,cmd,label){
+  /* Mesmo critério do lançamento: "id" só vale como alvo quando existe
+     um investimento com esse id; senão, usa o name exato. */
+  if(typeof cmd.id==='string'&&cmd.id){
+    if(cmd.id.length>100)throw new Error(`${label}: id inválido.`);
+    const found=list.find(x=>x.id===cmd.id);
+    if(found)return found;
+  }
+  if(typeof cmd.name!=='string'||!cmd.name.trim())
+    throw new Error(`${label}: informe id ou name para localizar o investimento.`);
+  const matches=list.filter(x=>x.name===cmd.name.trim());
+  if(!matches.length)throw new Error(`${label}: investimento "${cmd.name.trim()}" não encontrado.`);
+  if(matches.length>1)throw new Error(`${label}: mais de um investimento chamado "${cmd.name.trim()}". Informe o id.`);
+  return matches[0];
+}
+function parsePiridonaCommands(text){
+  if(typeof text!=='string'||!text.trim())throw new Error('Cole os comandos em JSON primeiro.');
+  let parsed;
+  try{parsed=JSON.parse(text);}catch(e){throw new Error(`JSON inválido: ${e.message}`);}
+  return parsed;
+}
+function validatePiridonaCommands(parsed){
+  if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw new Error('Os comandos devem ser um objeto JSON.');
+  if(parsed.version!==1)throw new Error('Versão dos comandos inválida. Use "version": 1.');
+  if(!Array.isArray(parsed.commands)||!parsed.commands.length)throw new Error('Nenhum comando na lista.');
+  if(parsed.commands.length>200)throw new Error('Limite de 200 comandos por lote.');
+  const nextRecords=JSON.parse(JSON.stringify(records));
+  const nextInvestments=JSON.parse(JSON.stringify(investments));
+  const nextDeletedIds=[...deletedIds];
+  const recordIds=new Set(nextRecords.map(r=>r.id));
+  const investmentIds=new Set(nextInvestments.map(x=>x.id));
+  const descriptions=[];
+  parsed.commands.forEach((cmd,idx)=>{
+    const label=`Comando ${idx+1}${cmd&&typeof cmd.id==='string'&&cmd.id?` (${cmd.id})`:''}`;
+    if(!cmd||typeof cmd!=='object'||Array.isArray(cmd))throw new Error(`${label}: comando inválido.`);
+    if(cmd.id!==undefined&&cmd.id!==null&&(typeof cmd.id!=='string'||!cmd.id||cmd.id.length>100))throw new Error(`${label}: id inválido.`);
+    const action=cmd.action;
+    if(action==='add_record'){
+      const type=cmd.type,desc=typeof cmd.desc==='string'?cmd.desc.trim():'',value=Number(cmd.value);
+      const status=cmd.status===undefined||cmd.status===null?'pending':cmd.status;
+      if(!['in','out'].includes(type))throw new Error(`${label}: type deve ser "in" (receita) ou "out" (despesa).`);
+      if(!desc||desc.length>300)throw new Error(`${label}: desc deve ter de 1 a 300 caracteres.`);
+      if(!Number.isFinite(value)||value<=0)throw new Error(`${label}: value deve ser maior que zero.`);
+      if(!validDate(cmd.date))throw new Error(`${label}: date inválida. Use AAAA-MM-DD.`);
+      piridonaCheckStatus(type,status);
+      const category=typeof cmd.category==='string'&&cmd.category.trim()?cmd.category.trim().slice(0,100):'Outros';
+      const id=randomId();
+      if(recordIds.has(id))throw new Error(`${label}: id gerado repetido. Tente novamente.`);
+      recordIds.add(id);
+      const groupId=typeof cmd.groupId==='string'&&cmd.groupId?cmd.groupId.slice(0,100):undefined;
+      nextRecords.push({id,desc,value,type,category,date:cmd.date,status,settledAt:status==='pending'?null:(validDate(cmd.settledAt)?cmd.settledAt:cmd.date),updatedAt:Date.now(),groupId,recurring:cmd.recurring===true});
+      descriptions.push(`Adicionar ${type==='in'?'receita':'despesa'} "${desc}" — ${money(value)} em ${dateBR(cmd.date)} (${piridonaStatusLabel(type,status)})`);
+    }else if(action==='set_record_status'){
+      const item=piridonaFindRecord(nextRecords,cmd,label);
+      const status=cmd.status;
+      piridonaCheckStatus(item.type,status);
+      if(cmd.date!==undefined&&cmd.date!==null&&!validDate(cmd.date))throw new Error(`${label}: date inválida. Use AAAA-MM-DD.`);
+      const wasPending=item.status==='pending';
+      item.status=status;
+      item.settledAt=status==='pending'?null:(wasPending?(validDate(cmd.date)?cmd.date:today()):(validDate(cmd.date)?cmd.date:(validDate(item.settledAt)?item.settledAt:today())));
+      item.updatedAt=Date.now();
+      descriptions.push(`Marcar "${item.desc}" (${money(item.value)} em ${dateBR(item.date)}) como ${piridonaStatusLabel(item.type,status)}`);
+    }else if(action==='delete_record'){
+      const item=piridonaFindRecord(nextRecords,cmd,label);
+      const pos=nextRecords.findIndex(i=>i.id===item.id);
+      nextRecords.splice(pos,1);
+      if(!nextDeletedIds.includes(item.id))nextDeletedIds.push(item.id);
+      descriptions.push(`Excluir lançamento "${item.desc}" — ${money(item.value)} em ${dateBR(item.date)}`);
+    }else if(action==='add_investment'){
+      const name=typeof cmd.name==='string'?cmd.name.trim():'',amount=Number(cmd.amount),rate=Number(cmd.rate);
+      const type=cmd.type,mode=cmd.mode,period=cmd.period;
+      if(!name||name.length>120)throw new Error(`${label}: name deve ter de 1 a 120 caracteres.`);
+      if(!Number.isFinite(amount)||amount<=0)throw new Error(`${label}: amount deve ser maior que zero.`);
+      if(!['cdb','lci','lca','tesouro','poupanca','outro'].includes(type))throw new Error(`${label}: type inválido.`);
+      if(!['fixed','principal','cdi'].includes(mode))throw new Error(`${label}: mode deve ser fixed, principal ou cdi.`);
+      if(!Number.isFinite(rate)||rate<0||rate>10000)throw new Error(`${label}: rate inválido.`);
+      if(!['daily','weekly','monthly','annual'].includes(period))throw new Error(`${label}: period inválido.`);
+      if(!validDate(cmd.date))throw new Error(`${label}: date inválida. Use AAAA-MM-DD.`);
+      const maturity=cmd.maturity===undefined||cmd.maturity===null?null:cmd.maturity;
+      if(maturity!==null&&(!validDate(maturity)||maturity<cmd.date))throw new Error(`${label}: maturity deve ser igual ou posterior à aplicação.`);
+      const active=cmd.active===undefined||cmd.active===null?true:cmd.active;
+      if(typeof active!=='boolean')throw new Error(`${label}: active deve ser true ou false.`);
+      const id=randomId();
+      if(investmentIds.has(id))throw new Error(`${label}: id gerado repetido. Tente novamente.`);
+      investmentIds.add(id);
+      nextInvestments.push({id,name,amount,type,mode:mode==='fixed'?'principal':mode,rate,period,date:cmd.date,maturity,active,movements:[],updatedAt:Date.now()});
+      descriptions.push(`Cadastrar investimento "${name}" — ${money(amount)} em ${dateBR(cmd.date)}, ${rate}% ${mode==='cdi'?'do CDI':'do valor investido'}, apuração ${periodLabel(period)}`);
+    }else if(action==='add_investment_movement'){
+      const item=piridonaFindInvestment(nextInvestments,cmd,label);
+      const kind=cmd.kind,value=Number(cmd.value);
+      if(!['deposit','withdrawal'].includes(kind))throw new Error(`${label}: kind deve ser deposit (aporte) ou withdrawal (resgate).`);
+      if(!Number.isFinite(value)||value<=0)throw new Error(`${label}: value deve ser maior que zero.`);
+      if(!validDate(cmd.date))throw new Error(`${label}: date inválida. Use AAAA-MM-DD.`);
+      if(cmd.date<item.date||cmd.date>today())throw new Error(`${label}: date deve estar entre a aplicação e hoje.`);
+      if(item.maturity&&cmd.date>item.maturity)throw new Error(`${label}: date ultrapassa o vencimento.`);
+      if(kind==='withdrawal'&&value>investmentSummary(item,cmd.date).gross+0.000001)throw new Error(`${label}: o resgate não pode superar o saldo bruto disponível na data informada.`);
+      item.movements=[...(item.movements||[]),{id:randomId(),kind,value,date:cmd.date}];
+      item.updatedAt=Date.now();
+      descriptions.push(`${kind==='deposit'?'Aporte':'Resgate'} de ${money(value)} em "${item.name}" em ${dateBR(cmd.date)}`);
+    }else if(action==='set_investment_active'){
+      const item=piridonaFindInvestment(nextInvestments,cmd,label);
+      if(typeof cmd.active!=='boolean')throw new Error(`${label}: active deve ser true ou false.`);
+      item.active=cmd.active;
+      item.updatedAt=Date.now();
+      descriptions.push(`${cmd.active?'Ativar':'Encerrar'} investimento "${item.name}"`);
+    }else{
+      throw new Error(`${label}: action desconhecida "${String(action||'')} ". Ações válidas: add_record, set_record_status, delete_record, add_investment, add_investment_movement, set_investment_active.`);
+    }
+  });
+  const normalized=normalizeVault({records:nextRecords,investments:nextInvestments,deletedIds:nextDeletedIds.slice(-100000),goal:goalPercent,goalUpdatedAt,plan});
+  return {descriptions,next:normalized};
+}
+function buildPiridonaSummary(){
+  if(!cryptoKey)throw new Error('Desbloqueie o aplicativo primeiro.');
+  const month=currentMonth();
+  const list=monthRecords(month);
+  const received=list.filter(i=>i.type==='in'&&i.status==='received').reduce((s,i)=>s+i.value,0);
+  const paid=list.filter(i=>i.type==='out'&&i.status==='paid').reduce((s,i)=>s+i.value,0);
+  const pendingIn=list.filter(i=>i.type==='in'&&i.status==='pending').reduce((s,i)=>s+i.value,0);
+  const pendingOut=list.filter(i=>i.type==='out'&&i.status==='pending').reduce((s,i)=>s+i.value,0);
+  const pending=[...records].filter(i=>i.status==='pending').sort((a,b)=>a.date.localeCompare(b.date)).slice(0,200);
+  const lines=[];
+  lines.push(`RESUMO PARA A PIRIDONA — Meu Controle Financeiro — ${today()} — mês ${month}`);
+  lines.push(`Mês ${month}: recebido ${money(received)} · pago ${money(paid)} · saldo ${money(received-paid)} · a receber ${money(pendingIn)} · a pagar ${money(pendingOut)}`);
+  lines.push(`Meta de economia: ${goalPercent}% · Renda planejada: ${money(Number(plan.income||0))}`);
+  lines.push(`Pendentes (${pending.length}):`);
+  if(!pending.length)lines.push('- nenhum lançamento pendente');
+  pending.forEach(i=>lines.push(`- [${i.id}] ${i.type==='in'?'receita':'despesa'} | ${i.desc} | ${money(i.value)} | ${i.date} | ${i.category} | ${i.status}`));
+  lines.push(`Investimentos (${investments.length}):`);
+  if(!investments.length)lines.push('- nenhum investimento');
+  investments.forEach(item=>{
+    let extra='';
+    try{const s=investmentSummary(item);extra=` | capital ${money(s.capital)} | bruto ${money(s.capitalized)} | rendimento ${money(s.profit)} | líquido ${money(s.net)}`;}catch(_){}
+    lines.push(`- [${item.id}] ${item.name} | ${money(item.amount)} | ${item.rate}% ${item.mode==='cdi'?'do CDI':'do valor investido'} | apuração ${periodLabel(item.period)} | ${item.date} | ${item.type} | ${item.active?'ativo':'encerrado'}${extra}`);
+  });
+  return lines.join('\n');
+}
+function piridonaShowResult(message,isError){
+  const el=$('piridonaResult');
+  if(el){el.textContent=message;el.classList.toggle('warning-text',Boolean(isError));}
+}
+async function copyPiridonaSummary(){
+  try{
+    const text=buildPiridonaSummary();
+    const ta=$('piridonaSummary');
+    if(ta)ta.value=text;
+    if(navigator.clipboard&&typeof navigator.clipboard.writeText==='function'){
+      await navigator.clipboard.writeText(text);
+    }else if(ta&&typeof document.execCommand==='function'){
+      ta.focus();ta.select();document.execCommand('copy');
+    }else{
+      throw new Error('Copie o texto da caixa abaixo manualmente.');
+    }
+    piridonaShowResult('Resumo copiado. Cole no WhatsApp para a Piridona.');
+  }catch(e){piridonaShowResult(`Não foi possível copiar: ${e.message}`,true);}
+}
+function previewPiridonaCommands(){
+  try{
+    const parsed=parsePiridonaCommands($('piridonaCommands')?.value||'');
+    const plan=validatePiridonaCommands(parsed);
+    piridonaCommandPreview=plan;
+    const box=$('piridonaPreview');
+    if(box)box.innerHTML='<ol>'+plan.descriptions.map(d=>`<li>${escapeHTML(d)}</li>`).join('')+'</ol><p class="muted">Confira a lista acima. Nada foi alterado ainda.</p>';
+    piridonaShowResult(`${plan.descriptions.length} comando(s) pronto(s) para aplicar.`);
+  }catch(e){
+    piridonaCommandPreview=null;
+    if($('piridonaPreview'))$('piridonaPreview').innerHTML='';
+    piridonaShowResult(`Pré-visualização falhou: ${e.message}`,true);
+  }
+}
+async function applyPiridonaCommands(){
+  try{
+    if(!cryptoKey)throw new Error('Desbloqueie o aplicativo primeiro.');
+    const parsed=parsePiridonaCommands($('piridonaCommands')?.value||'');
+    const plan=validatePiridonaCommands(parsed);
+    if(!confirm(`Aplicar ${plan.descriptions.length} comando(s)?\n\n${plan.descriptions.join('\n')}`))return;
+    const oldRecords=records,oldInvestments=investments,oldDeleted=deletedIds;
+    records=plan.next.records;investments=plan.next.investments;deletedIds=plan.next.deletedIds;
+    try{
+      const result=await persist();
+      piridonaCommandPreview=null;
+      if($('piridonaCommands'))$('piridonaCommands').value='';
+      if($('piridonaPreview'))$('piridonaPreview').innerHTML='';
+      render();
+      piridonaShowResult(`Comandos aplicados: ${plan.descriptions.length}. ${persistenceFeedback(result,'Dados')}`);
+    }catch(e){
+      records=oldRecords;investments=oldInvestments;deletedIds=oldDeleted;render();
+      throw e;
+    }
+  }catch(e){piridonaShowResult(`Não foi possível aplicar: ${e.message}`,true);}
+}
+async function loadPiridonaCommandsFile(file){
+  if(!file)return;
+  if(file.size>1024*1024){piridonaShowResult('Arquivo maior que 1 MB.',true);return;}
+  const text=await file.text();
+  if($('piridonaCommands'))$('piridonaCommands').value=text;
+  previewPiridonaCommands();
 }
 
 /* Distribuição e meta */
@@ -1412,6 +1852,17 @@ function bindEvents(){
   $('homePaidBtn')?.addEventListener('click',()=>{homePaymentFilter='paid';renderHomePayments();});
   $('exportBtn')?.addEventListener('click',async()=>{try{await exportBackup();}catch(e){alert(`Não foi possível criar o backup: ${e.message}`);}});
   $('importBtn')?.addEventListener('click',importBackup);
+  $('piridonaCopyBtn')?.addEventListener('click',copyPiridonaSummary);
+  $('piridonaPreviewBtn')?.addEventListener('click',previewPiridonaCommands);
+  $('piridonaApplyBtn')?.addEventListener('click',applyPiridonaCommands);
+  $('piridonaFile')?.addEventListener('change',e=>{const f=e.target.files?.[0];if(f)loadPiridonaCommandsFile(f).catch(err=>piridonaShowResult(`Não foi possível ler o arquivo: ${err.message}`,true));});
+  $('homePaymentList')?.addEventListener('click',handleRecordAction);
+  $('dueSoonList')?.addEventListener('click',handleRecordAction);
+  $('expenseCategory')?.addEventListener('change',renderExpenses);
+  $('expenseStatus')?.addEventListener('change',renderExpenses);
+  $('printSummaryBtn')?.addEventListener('click',()=>window.print());
+  $('quickRow')?.addEventListener('click',e=>{const b=e.target.closest('button[data-quick-desc]');if(!b)return;$('desc').value=b.dataset.quickDesc;$('category').value=b.dataset.quickCategory||'Outros';$('type').value='out';$('value')?.focus();});
+  $('recurringList')?.addEventListener('click',e=>{const b=e.target.closest('button[data-recurring-stop]');if(!b)return;if(!confirm('Parar a repetição mensal desta conta? Os lançamentos já criados não serão apagados.'))return;stopRecurring(b.dataset.recurringStop);});
   $('syncBtn')?.addEventListener('click',async()=>{try{await syncNow();}catch(e){setStatus(`Falha na sincronização: ${e.message}`);alert(`Não foi possível sincronizar: ${e.message}`);}});
   $('logoutBtn')?.addEventListener('click',logout);
   $('homeLogoutBtn')?.addEventListener('click',logout);
