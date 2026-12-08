@@ -118,6 +118,47 @@
     }
 
     .record:last-child { border:0; }
+
+    .record.record-paid {
+      background:rgba(38,123,200,.12);
+      border:1px solid rgba(65,150,230,.32);
+      border-radius:10px;
+      padding:11px;
+      margin:7px 0;
+    }
+
+    .record.record-paid .status.completed {
+      background:#153b63;
+      color:#8fc7ff;
+    }
+
+    .payment-summary {
+      display:grid;
+      grid-template-columns:1fr 1fr;
+      gap:10px;
+      margin:12px 0 14px;
+    }
+
+    button.payment-filter {
+      display:flex;
+      flex-direction:column;
+      align-items:flex-start;
+      gap:6px;
+      min-height:70px;
+      padding:12px;
+      background:var(--panel2);
+      border:1px solid var(--line);
+      text-align:left;
+    }
+
+    button.payment-filter strong { font-size:17px; }
+    button.payment-filter.active {
+      outline:2px solid #398fe0;
+      background:#153b63;
+      color:#fff;
+    }
+
+    button.payment-filter.active span { color:#c5e2ff; }
     .record-main { min-width:0; flex:1; }
     .record-title { font-weight:650; overflow-wrap:anywhere; }
     .record small { display:block; color:var(--muted); margin-top:4px; }
@@ -320,12 +361,18 @@
       </div>
 
       <div class="card">
-        <h2>Últimos lançamentos do mês</h2>
-        <div id="transactions"></div>
-        <button class="secondary" style="margin-top:10px"
-          onclick="showTab('expenses')">
-          Ver todas as contas do mês
-        </button>
+        <h2>Contas do mês</h2>
+        <div class="payment-summary">
+          <button id="homePendingBtn" class="payment-filter active" type="button">
+            <span>Falta pagar</span>
+            <strong id="homePendingValue">R$ 0,00</strong>
+          </button>
+          <button id="homePaidBtn" class="payment-filter" type="button">
+            <span>Pago</span>
+            <strong id="homePaidValue">R$ 0,00</strong>
+          </button>
+        </div>
+        <div id="homePaymentList" aria-live="polite"></div>
       </div>
 
     </section>
