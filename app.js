@@ -621,11 +621,32 @@ function statusLabel(i){return i.type==='in'?(i.status==='received'?'Recebido':'
 function recordHTML(item,actions=true){
   const toggleText=item.status==='pending'?(item.type==='in'?'Marcar recebido':'Marcar paga'):(item.type==='in'?'Voltar para a receber':'Voltar para pendente');
   const settlement=item.status!=='pending'&&validDate(item.settledAt)&&item.settledAt!==item.date?` · ${item.type==='in'?'Recebido':'Pago'} em ${dateBR(item.settledAt)}`:'';
-  return `<article class="record"><div class="record-main"><div class="record-title">${escapeHTML(item.desc)}</div><small>Data: ${dateBR(item.date)}${settlement} · ${escapeHTML(item.category)}</small><span class="status ${item.status==='pending'?'pending':'completed'}">${statusLabel(item)}</span></div><div class="record-side"><strong class="amount ${item.type}">${item.type==='in'?'+':'−'} ${money(item.value)}</strong>${actions?`<div class="record-actions"><button class="mini secondary" data-action="toggle" data-id="${escapeHTML(item.id)}">${toggleText}</button><button class="mini secondary" data-action="edit" data-id="${escapeHTML(item.id)}">Editar</button><button class="mini danger" data-action="delete" data-id="${escapeHTML(item.id)}">Excluir</button></div>`:''}</div></article>`;
+  return `<article class="record${item.type==='out'&&item.status==='paid'?' record-paid':''}"><div class="record-main"><div class="record-title">${escapeHTML(item.desc)}</div><small>Data: ${dateBR(item.date)}${settlement} · ${escapeHTML(item.category)}</small><span class="status ${item.status==='pending'?'pending':'completed'}">${statusLabel(item)}</span></div><div class="record-side"><strong class="amount ${item.type}">${item.type==='in'?'+':'−'} ${money(item.value)}</strong>${actions?`<div class="record-actions"><button class="mini secondary" data-action="toggle" data-id="${escapeHTML(item.id)}">${toggleText}</button><button class="mini secondary" data-action="edit" data-id="${escapeHTML(item.id)}">Editar</button><button class="mini danger" data-action="delete" data-id="${escapeHTML(item.id)}">Excluir</button></div>`:''}</div></article>`;
 }
 function monthRecords(ref=currentMonth()){return records.filter(i=>effectiveDate(i).slice(0,7)===ref);}
+let homePaymentFilter='pending';
+
+function renderHomePayments(){
+  const month=currentMonth();
+  const expenses=records.filter(i=>i.type==='out'&&i.date.slice(0,7)===month);
+  const pending=expenses.filter(i=>i.status==='pending');
+  const paid=expenses.filter(i=>i.status==='paid');
+  const sum=items=>items.reduce((total,item)=>total+item.value,0);
+  if($('homePendingValue'))$('homePendingValue').textContent=money(sum(pending));
+  if($('homePaidValue'))$('homePaidValue').textContent=money(sum(paid));
+  $('homePendingBtn')?.classList.toggle('active',homePaymentFilter==='pending');
+  $('homePaidBtn')?.classList.toggle('active',homePaymentFilter==='paid');
+  const selected=homePaymentFilter==='pending'?pending:paid;
+  const sorted=[...selected].sort((a,b)=>b.date.localeCompare(a.date));
+  if($('homePaymentList')){
+    $('homePaymentList').innerHTML=sorted.length
+      ?sorted.map(item=>recordHTML(item,false)).join('')
+      :`<p class="muted">${homePaymentFilter==='pending'?'Não há contas pendentes neste mês.':'Nenhuma conta paga neste mês.'}</p>`;
+  }
+}
+
 function render(){
-  if(!$('transactions'))return;
+  if(!$('balance'))return;
   const list=monthRecords();
   const income=list.filter(i=>i.type==='in'&&i.status==='received').reduce((s,i)=>s+i.value,0);
   const expense=list.filter(i=>i.type==='out'&&i.status==='paid').reduce((s,i)=>s+i.value,0);
@@ -640,8 +661,7 @@ function render(){
   if($('goalText'))$('goalText').textContent=`Meta: ${goalPercent}% da renda recebida (${money(target)}). Saldo realizado: ${money(income-expense)}.`;
   if($('goalProgress'))$('goalProgress').value=target>0?Math.max(0,Math.min(100,(income-expense)/target*100)):0;
   if($('goalPercent'))$('goalPercent').value=goalPercent;
-  const sorted=[...list].sort((a,b)=>effectiveDate(b).localeCompare(effectiveDate(a)));
-  $('transactions').innerHTML=sorted.length?sorted.slice(0,8).map(i=>recordHTML(i,false)).join(''):'<p class="muted">Nenhum lançamento neste mês.</p>';
+  renderHomePayments();
   renderPlanning();renderExpenses();renderInvestments();
 }
 function getPlanIncome(){
@@ -678,7 +698,11 @@ function handlePlanInput(event){
 function renderExpenses(){
   if(!$('expenseList'))return;
   const selected=$('expenseMonth')?.value||currentMonth(),query=($('expenseSearch')?.value||'').trim().toLocaleLowerCase('pt-BR');
-  const filtered=records.filter(i=>i.date.slice(0,7)===selected&&(!query||i.desc.toLocaleLowerCase('pt-BR').includes(query)||i.category.toLocaleLowerCase('pt-BR').includes(query))).sort((a,b)=>b.date.localeCompare(a.date));
+  const filtered=records.filter(i=>i.date.slice(0,7)===selected&&(!query||i.desc.toLocaleLowerCase('pt-BR').includes(query)||i.category.toLocaleLowerCase('pt-BR').includes(query))).sort((a,b)=>{
+    const aPaid=a.type==='out'&&a.status==='paid'?1:0;
+    const bPaid=b.type==='out'&&b.status==='paid'?1:0;
+    return aPaid-bPaid||b.date.localeCompare(a.date);
+  });
   const toPay=filtered.filter(i=>i.type==='out'&&i.status==='pending').reduce((s,i)=>s+i.value,0);
   const toReceive=filtered.filter(i=>i.type==='in'&&i.status==='pending').reduce((s,i)=>s+i.value,0);
   if($('expenseTotals'))$('expenseTotals').textContent=`A pagar: ${money(toPay)} · A receber: ${money(toReceive)}`;
@@ -1384,7 +1408,8 @@ function bindEvents(){
   $('expenseMonth')?.addEventListener('change',renderExpenses);
   $('expenseSearch')?.addEventListener('input',renderExpenses);
   $('expenseList')?.addEventListener('click',handleRecordAction);
-  $('transactions')?.addEventListener('click',handleRecordAction);
+  $('homePendingBtn')?.addEventListener('click',()=>{homePaymentFilter='pending';renderHomePayments();});
+  $('homePaidBtn')?.addEventListener('click',()=>{homePaymentFilter='paid';renderHomePayments();});
   $('exportBtn')?.addEventListener('click',async()=>{try{await exportBackup();}catch(e){alert(`Não foi possível criar o backup: ${e.message}`);}});
   $('importBtn')?.addEventListener('click',importBackup);
   $('syncBtn')?.addEventListener('click',async()=>{try{await syncNow();}catch(e){setStatus(`Falha na sincronização: ${e.message}`);alert(`Não foi possível sincronizar: ${e.message}`);}});
