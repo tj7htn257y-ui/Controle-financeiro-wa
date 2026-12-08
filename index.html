@@ -46,16 +46,16 @@
       background:var(--panel);
       border:1px solid var(--line);
       border-radius:18px;
-      padding:17px;
-      margin:12px 0;
+      padding:18px;
+      margin:14px 0;
     }
 
-    .balance { font-size:32px; font-weight:750; margin:7px 0; }
+    .balance { font-size:40px; font-weight:750; margin:7px 0; line-height:1.1; }
     .stats { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
     .stat { background:var(--panel2); border-radius:13px; padding:13px; }
-    .stat strong { display:block; font-size:19px; margin-top:6px; }
+    .stat strong { display:block; font-size:22px; margin-top:6px; }
 
-    input,select,button {
+    input,select,button,textarea {
       font:inherit;
       border-radius:12px;
       padding:12px;
@@ -64,6 +64,14 @@
       color:var(--text);
       width:100%;
       min-height:44px;
+    }
+
+    textarea {
+      resize:vertical;
+      min-height:110px;
+      font-family:ui-monospace,Menlo,Consolas,monospace;
+      font-size:13px;
+      line-height:1.5;
     }
 
     button { background:#267b50; border:0; font-weight:650; cursor:pointer; }
@@ -119,6 +127,42 @@
 
     .record:last-child { border:0; }
 
+    /* v15: hierarquia, cores e botoes rapidos */
+    .previsto { font-size:14px; line-height:1.6; }
+    .due-soon { color:var(--yellow); }
+    .overdue { color:var(--red); }
+    .parcel-tag { color:#8fc7ff; }
+    .quick-row { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0; }
+    .quick-row button { width:auto; min-height:44px; padding:10px 14px; background:var(--panel2); border:1px solid var(--line); }
+    label.check-label { display:flex; gap:10px; align-items:flex-start; color:var(--text); font-size:14px; line-height:1.5; }
+    label.check-label input { width:auto; min-height:24px; margin-top:2px; accent-color:#69d39a; }
+    .backup-notice { background:#3a3020; border:1px solid #6b5a2e; color:var(--yellow); border-radius:12px; padding:10px 12px; line-height:1.5; }
+    .goal-wrap { display:flex; gap:14px; align-items:center; }
+    .goal-ring { --p:0%; width:64px; height:64px; min-width:64px; border-radius:50%; background:conic-gradient(var(--green) var(--p), var(--panel2) 0); display:flex; align-items:center; justify-content:center; }
+    .goal-ring span { background:var(--panel); width:48px; height:48px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; }
+    .goal-main { flex:1; min-width:0; }
+
+    @media(max-width:640px) {
+      nav {
+        position:fixed; bottom:0; top:auto; left:0; right:0;
+        padding:8px 10px calc(8px + env(safe-area-inset-bottom));
+        background:var(--panel); border-top:1px solid var(--line); z-index:10;
+      }
+      main { padding-bottom:84px; }
+      footer { padding-bottom:84px; }
+    }
+
+    @media print {
+      body { background:#fff; color:#000; padding:0; }
+      nav, .top-actions, footer, button { display:none !important; }
+      #planning, #expenses, #add, #investments, #settings { display:none !important; }
+      .card { border:1px solid #999; background:#fff; color:#000; break-inside:avoid; }
+      .amount.in { color:#0a6b3a; }
+      .amount.out { color:#b00020; }
+      .muted { color:#444; }
+    }
+
+
     .record.record-paid {
       background:rgba(38,123,200,.12);
       border:1px solid rgba(65,150,230,.32);
@@ -173,9 +217,9 @@
     }
 
     .mini {
-      font-size:11px;
-      min-height:32px;
-      padding:6px 7px;
+      font-size:12px;
+      min-height:44px;
+      padding:10px 7px;
       border-radius:8px;
     }
 
@@ -352,12 +396,20 @@
         </div>
 
         <p id="pendingSummary" class="muted"></p>
+        <p id="previstoSummary" class="muted previsto"></p>
+        <p id="backupNotice" class="muted backup-notice hidden"></p>
+        <button id="printSummaryBtn" class="secondary" type="button" style="margin-top:10px">Exportar resumo do mês (PDF)</button>
       </div>
 
       <div class="card">
         <h2>Meta de economia</h2>
-        <div id="goalText" class="muted"></div>
-        <progress id="goalProgress" max="100" value="0"></progress>
+        <div class="goal-wrap">
+          <div id="goalRing" class="goal-ring" role="img" aria-label="Progresso da meta"><span id="goalRingText">0%</span></div>
+          <div class="goal-main">
+            <div id="goalText" class="muted"></div>
+            <progress id="goalProgress" max="100" value="0"></progress>
+          </div>
+        </div>
       </div>
 
       <div class="card">
@@ -373,6 +425,11 @@
           </button>
         </div>
         <div id="homePaymentList" aria-live="polite"></div>
+      </div>
+
+      <div class="card">
+        <h2>Vence nos próximos 7 dias</h2>
+        <div id="dueSoonList" aria-live="polite"></div>
       </div>
 
     </section>
@@ -436,6 +493,34 @@
         <input id="expenseSearch" type="search"
           placeholder="Digite para filtrar...">
 
+        <div class="formgrid">
+          <div>
+            <label for="expenseCategory">Filtrar por categoria</label>
+            <select id="expenseCategory">
+              <option value="">Todas as categorias</option>
+              <option>Moradia</option>
+              <option>Alimentação</option>
+              <option>Transporte</option>
+              <option>Saúde</option>
+              <option>Educação</option>
+              <option>Lazer</option>
+              <option>Contas</option>
+              <option>Salário</option>
+              <option>Investimentos</option>
+              <option>Outros</option>
+            </select>
+          </div>
+          <div>
+            <label for="expenseStatus">Filtrar por situação</label>
+            <select id="expenseStatus">
+              <option value="">Todas</option>
+              <option value="pending">Pendente</option>
+              <option value="paid">Pago</option>
+              <option value="received">Recebido</option>
+            </select>
+          </div>
+        </div>
+
         <p id="expenseTotals" class="muted"></p>
         <div id="expenseList"></div>
       </div>
@@ -492,12 +577,47 @@
           <option value="received">Recebido</option>
         </select>
 
+        <p class="muted" style="margin-top:14px">Lançamentos frequentes — toque para preencher:</p>
+        <div class="quick-row" id="quickRow">
+          <button type="button" data-quick-desc="Telefone" data-quick-category="Contas">Telefone</button>
+          <button type="button" data-quick-desc="Cpfl" data-quick-category="Moradia">Cpfl</button>
+          <button type="button" data-quick-desc="Consórcio" data-quick-category="Outros">Consórcio</button>
+          <button type="button" data-quick-desc="Convênio médico" data-quick-category="Saúde">Convênio médico</button>
+          <button type="button" data-quick-desc="Cartão" data-quick-category="Outros">Cartão</button>
+        </div>
+
+        <div class="formgrid">
+          <div>
+            <label for="installments">Número de parcelas</label>
+            <input id="installments" type="number" min="1" max="60" step="1" value="1" inputmode="numeric">
+          </div>
+          <div>
+            <label for="installmentNote">Como funciona</label>
+            <p class="muted" style="margin:0">1 = lançamento único. Acima de 1, o valor é o total e será dividido em parcelas mensais a partir da data acima.</p>
+          </div>
+        </div>
+
+        <label class="check-label" for="recurringCheckbox">
+          <input id="recurringCheckbox" type="checkbox">
+          <span>Conta fixa mensal — repetir todo mês (ex.: Telefone, Cpfl, Consórcio). A cópia do mês seguinte é criada quando o mês for aberto.</span>
+        </label>
+
         <button id="saveBtn" style="margin-top:14px">
           Salvar lançamento
         </button>
         <button id="cancelEditBtn" class="secondary" style="margin-top:8px">
           Cancelar edição / limpar
         </button>
+      </div>
+
+      <div class="card">
+        <h2>Contas fixas mensais</h2>
+        <p class="muted section-note">
+          Contas marcadas como fixas se repetem todo mês com o mesmo
+          valor e categoria, sempre como pendente. Parar a repetição
+          não apaga os lançamentos já criados.
+        </p>
+        <div id="recurringList"></div>
       </div>
     </section>
 
@@ -609,6 +729,7 @@
           Guarde o arquivo em local seguro.
         </p>
 
+        <p id="backupReminder" class="muted backup-notice hidden"></p>
         <button id="exportBtn">Exportar backup criptografado</button>
 
         <label for="backupFile">Restaurar backup</label>
@@ -620,6 +741,39 @@
         <button id="importBtn" class="secondary" style="margin-top:10px">
           Restaurar backup
         </button>
+      </div>
+
+<div class="card">
+        <h2>Comandos da Piridona — gerenciar por voz</h2>
+        <p class="muted section-note">
+          1) Fale com a Piridona no WhatsApp, ela monta os comandos.
+          2) Cole aqui e confira a prévia.
+          3) Aplique — só o app, com sua senha já aberta, altera os dados.
+        </p>
+
+        <button id="piridonaCopyBtn" type="button">Copiar resumo para a Piridona</button>
+        <label for="piridonaSummary">Resumo dos dados atuais (só texto, sem senha)</label>
+        <textarea id="piridonaSummary" readonly placeholder="Toque em &quot;Copiar resumo para a Piridona&quot; para gerar o resumo dos lançamentos pendentes, investimentos, meta e planejamento."></textarea>
+
+        <label for="piridonaCommands">Cole aqui os comandos em JSON</label>
+        <textarea id="piridonaCommands" placeholder='{"version":1,"commands":[{"action":"add_record","type":"out","desc":"Mercado","value":150.00,"date":"2026-12-07","category":"Alimentação","status":"pending"}]}'></textarea>
+
+        <label for="piridonaFile">Ou escolha um arquivo .json com os comandos</label>
+        <input id="piridonaFile" type="file" accept=".json,application/json">
+
+        <div class="toolbar" style="margin-top:10px">
+          <button id="piridonaPreviewBtn" class="secondary" type="button">Pré-visualizar</button>
+          <button id="piridonaApplyBtn" type="button">Aplicar comandos</button>
+        </div>
+
+        <div id="piridonaPreview" style="margin-top:12px"></div>
+        <p id="piridonaResult" class="muted" role="status" aria-live="polite"></p>
+        <p class="muted">
+          A Piridona nunca recebe sua senha, sua sessão ou o cofre
+          criptografado. Os comandos só rodam dentro deste aplicativo,
+          depois que você já abriu o cofre, e são salvos como qualquer
+          lançamento feito na tela.
+        </p>
       </div>
 
       <div class="card">
@@ -642,7 +796,7 @@
 
   </main>
 
-  <script src="./app.js?v=14.6"></script>
+  <script src="./app.js?v=15.0"></script>
 
 </body>
 </html>
