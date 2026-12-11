@@ -1,7 +1,7 @@
 'use strict';
 
 /*
- * Meu Controle Financeiro — versão 15.0 (CDI BCB SGS 12, apuração sem composição dentro do período, IR regressivo, coerência capital/bruto/IR/líquido, ponte de comandos da Piridona, Contas do mês, parcelamento, contas fixas, previsto e vencimentos)
+ * Meu Controle Financeiro — versão 15.1 (CDI BCB SGS 12, apuração sem composição dentro do período, IR regressivo, coerência capital/bruto/IR/líquido, ponte de comandos da Piridona, Contas do mês, parcelamento, contas fixas, previsto, vencimentos e separação por cartão de crédito)
  * Supabase Auth + cofre criptografado + IndexedDB + sincronização Realtime.
  *
  * Compatibilidade do cofre:
@@ -27,6 +27,13 @@ const CATEGORIES = [
   'Moradia','Alimentação','Transporte','Saúde','Educação',
   'Lazer','Contas','Investimentos','Outros'
 ];
+
+/* v15.1: separação por cartão de crédito. '' = sem cartão
+   (débito, Pix ou dinheiro). Registros antigos, sem o campo card,
+   são normalizados para '' — o cofre atual continua compatível. */
+const CARDS = ['','Nubank - Danuzza','Santander','Nubank - meu'];
+function cardLabel(card){return card?card:'Sem cartão';}
+function normalizeCard(card){return CARDS.includes(card)?card:'';}
 
 const DEFAULT_PERCENTAGES = {
   'Moradia':30,'Alimentação':15,'Transporte':10,'Saúde':5,
@@ -206,7 +213,7 @@ async function ensureRecurringForMonth(targetMonth){
     if(records.some(i=>i.groupId===groupId&&i.date.slice(0,7)===targetMonth))return;
     if(toAdd.some(i=>i.groupId===groupId))return;
     const day=Math.min(Number(latest.date.slice(8,10)),daysInMonth(targetMonth));
-    toAdd.push({id:randomId(),desc:stripParcelSuffix(latest.desc),value:latest.value,type:latest.type,category:latest.category,date:`${targetMonth}-${String(day).padStart(2,'0')}`,status:'pending',settledAt:null,updatedAt:Date.now(),groupId,recurring:true});
+    toAdd.push({id:randomId(),desc:stripParcelSuffix(latest.desc),value:latest.value,type:latest.type,category:latest.category,card:normalizeCard(latest.card),date:`${targetMonth}-${String(day).padStart(2,'0')}`,status:'pending',settledAt:null,updatedAt:Date.now(),groupId,recurring:true});
   });
   if(!toAdd.length)return;
   recurringEnsuring=true;
@@ -226,7 +233,7 @@ function renderRecurringList(){
   box.innerHTML=[...series.values()].map(list=>{
     const latest=[...list].sort((a,b)=>a.date.localeCompare(b.date)).pop();
     const key=latest.groupId||`legacy:${latest.desc}|${latest.value}|${latest.category}`;
-    return `<div class="record"><div class="record-main"><div class="record-title">${escapeHTML(stripParcelSuffix(latest.desc))}</div><small>${money(latest.value)} · ${escapeHTML(latest.category)} · próxima cópia no mês seguinte</small></div><div class="record-side"><button class="mini secondary" data-recurring-stop="${escapeHTML(key)}" type="button">Parar repetição</button></div></div>`;
+    return `<div class="record"><div class="record-main"><div class="record-title">${escapeHTML(stripParcelSuffix(latest.desc))}</div><small>${money(latest.value)} · ${escapeHTML(latest.category)}${latest.card?` · Cartão: ${escapeHTML(latest.card)}`:''} · próxima cópia no mês seguinte</small></div><div class="record-side"><button class="mini secondary" data-recurring-stop="${escapeHTML(key)}" type="button">Parar repetição</button></div></div>`;
   }).join('');
 }
 async function stopRecurring(key){
@@ -363,7 +370,7 @@ function normalizeRecords(list){
     const settledAt=status==='pending'?null:(validDate(item.settledAt)?item.settledAt:date);
     const updatedAt=Number(item.updatedAt||0);
     if(!Number.isFinite(updatedAt)||updatedAt<0)throw new Error('Data de atualização inválida.');
-    return {id,desc,value,type,category:String(item.category||'Outros').slice(0,100),date,status,settledAt,updatedAt,groupId:typeof item.groupId==='string'&&item.groupId?item.groupId.slice(0,100):undefined,recurring:item.recurring===true};
+    return {id,desc,value,type,category:String(item.category||'Outros').slice(0,100),card:normalizeCard(item.card),date,status,settledAt,updatedAt,groupId:typeof item.groupId==='string'&&item.groupId?item.groupId.slice(0,100):undefined,recurring:item.recurring===true};
   });
 }
 function normalizePlan(source){
@@ -767,14 +774,39 @@ function recordHTML(item,actions=true,home=false){
   const settlement=item.status!=='pending'&&validDate(item.settledAt)&&item.settledAt!==item.date?` · ${item.type==='in'?'Recebido':'Pago'} em ${dateBR(item.settledAt)}`:'';
   const parcel=parcelInfo(item);
   const parcelText=parcel?` · <span class="parcel-tag">Parcela ${parcel.index} de ${parcel.total}</span>`:'';
+  const cardText=item.card?` · <span class="card-tag">Cartão: ${escapeHTML(item.card)}</span>`:'';
   const groupBtns=parcel?`<button class="mini secondary" data-action="edit-group" data-id="${escapeHTML(item.id)}">Editar grupo</button><button class="mini danger" data-action="delete-group" data-id="${escapeHTML(item.id)}">Excluir grupo</button>`:'';
   const homeBtns=`<div class="record-actions"><button class="mini secondary" data-action="toggle" data-id="${escapeHTML(item.id)}">${toggleText}</button></div>`;
   const fullBtns=`<div class="record-actions"><button class="mini secondary" data-action="toggle" data-id="${escapeHTML(item.id)}">${toggleText}</button><button class="mini secondary" data-action="edit" data-id="${escapeHTML(item.id)}">Editar</button><button class="mini danger" data-action="delete" data-id="${escapeHTML(item.id)}">Excluir</button>${groupBtns}</div>`;
-  return `<article class="record${item.type==='out'&&item.status==='paid'?' record-paid':''}"><div class="record-main"><div class="record-title">${escapeHTML(item.desc)}</div><small>Data: ${dateBR(item.date)}${settlement}${parcelText} · ${escapeHTML(item.category)}</small><span class="status ${item.status==='pending'?'pending':'completed'}">${statusLabel(item)}</span></div><div class="record-side"><strong class="amount ${item.type}">${item.type==='in'?'+':'−'} ${money(item.value)}</strong>${home?homeBtns:(actions?fullBtns:'')}</div></article>`;
+  return `<article class="record${item.type==='out'&&item.status==='paid'?' record-paid':''}"><div class="record-main"><div class="record-title">${escapeHTML(item.desc)}</div><small>Data: ${dateBR(item.date)}${settlement}${parcelText} · ${escapeHTML(item.category)}${cardText}</small><span class="status ${item.status==='pending'?'pending':'completed'}">${statusLabel(item)}</span></div><div class="record-side"><strong class="amount ${item.type}">${item.type==='in'?'+':'−'} ${money(item.value)}</strong>${home?homeBtns:(actions?fullBtns:'')}</div></article>`;
 }
 function monthRecords(ref=currentMonth()){return records.filter(i=>effectiveDate(i).slice(0,7)===ref);}
 let homePaymentFilter='pending';
 
+/* v15.1: totais por cartão no mês do Resumo, pelo mês de vencimento
+   (mesmo critério de "Contas do mês": data do lançamento). Assim, a
+   soma dos cartões bate com "Falta pagar" e "Pago" de Contas do mês. */
+function cardTotalsForMonth(month){
+  const expenses=records.filter(i=>i.type==='out'&&i.date.slice(0,7)===month);
+  return CARDS.map(card=>{
+    const items=expenses.filter(i=>normalizeCard(i.card)===card);
+    return {
+      card,
+      pending:items.filter(i=>i.status==='pending').reduce((s,i)=>s+i.value,0),
+      paid:items.filter(i=>i.status==='paid').reduce((s,i)=>s+i.value,0),
+      count:items.length
+    };
+  });
+}
+function renderCardsMonth(){
+  const box=$('cardsMonthList');if(!box)return;
+  const rows=cardTotalsForMonth(currentMonth());
+  const totalPending=rows.reduce((s,r)=>s+r.pending,0);
+  const totalPaid=rows.reduce((s,r)=>s+r.paid,0);
+  const totalCount=rows.reduce((s,r)=>s+r.count,0);
+  box.innerHTML=rows.map(r=>`<div class="record"><div class="record-main"><div class="record-title">${escapeHTML(cardLabel(r.card))}</div><small>${r.count} lançamento${r.count===1?'':'s'} no mês</small></div><div class="record-side"><div class="card-totals"><span>A pagar: <strong>${money(r.pending)}</strong></span><span>Pago: <strong>${money(r.paid)}</strong></span></div></div></div>`).join('')
+    +`<div class="record card-total-row"><div class="record-main"><div class="record-title">Total do mês</div><small>${totalCount} lançamento${totalCount===1?'':'s'} no mês</small></div><div class="record-side"><div class="card-totals"><span>A pagar: <strong>${money(totalPending)}</strong></span><span>Pago: <strong>${money(totalPaid)}</strong></span></div></div></div>`;
+}
 function renderHomePayments(){
   const month=currentMonth();
   const expenses=records.filter(i=>i.type==='out'&&i.date.slice(0,7)===month);
@@ -785,6 +817,7 @@ function renderHomePayments(){
   if($('homePaidValue'))$('homePaidValue').textContent=money(sum(paid));
   $('homePendingBtn')?.classList.toggle('active',homePaymentFilter==='pending');
   $('homePaidBtn')?.classList.toggle('active',homePaymentFilter==='paid');
+  renderCardsMonth();
   const selected=homePaymentFilter==='pending'?pending:paid;
   const sorted=[...selected].sort((a,b)=>b.date.localeCompare(a.date));
   if($('homePaymentList')){
@@ -857,14 +890,17 @@ function renderExpenses(){
   if(!$('expenseList'))return;
   const selected=$('expenseMonth')?.value||currentMonth(),query=($('expenseSearch')?.value||'').trim().toLocaleLowerCase('pt-BR');
   const catFilter=$('expenseCategory')?.value||'',statusFilter=$('expenseStatus')?.value||'';
-  const filtered=records.filter(i=>i.date.slice(0,7)===selected&&(!query||i.desc.toLocaleLowerCase('pt-BR').includes(query)||i.category.toLocaleLowerCase('pt-BR').includes(query))&&(!catFilter||i.category===catFilter)&&(!statusFilter||i.status===statusFilter)).sort((a,b)=>{
+  /* '__all__' = todos os cartões; '' = só sem cartão. */
+  const cardFilter=$('expenseCard')?$('expenseCard').value:'__all__';
+  const filtered=records.filter(i=>i.date.slice(0,7)===selected&&(!query||i.desc.toLocaleLowerCase('pt-BR').includes(query)||i.category.toLocaleLowerCase('pt-BR').includes(query)||(i.card||'').toLocaleLowerCase('pt-BR').includes(query))&&(!catFilter||i.category===catFilter)&&(!statusFilter||i.status===statusFilter)&&(cardFilter==='__all__'||normalizeCard(i.card)===cardFilter)).sort((a,b)=>{
     const aPaid=a.type==='out'&&a.status==='paid'?1:0;
     const bPaid=b.type==='out'&&b.status==='paid'?1:0;
     return aPaid-bPaid||b.date.localeCompare(a.date);
   });
   const toPay=filtered.filter(i=>i.type==='out'&&i.status==='pending').reduce((s,i)=>s+i.value,0);
   const toReceive=filtered.filter(i=>i.type==='in'&&i.status==='pending').reduce((s,i)=>s+i.value,0);
-  if($('expenseTotals'))$('expenseTotals').textContent=`A pagar: ${money(toPay)} · A receber: ${money(toReceive)}`;
+  const paidFiltered=filtered.filter(i=>i.type==='out'&&i.status==='paid').reduce((s,i)=>s+i.value,0);
+  if($('expenseTotals'))$('expenseTotals').textContent=`${filtered.length} lançamento${filtered.length===1?'':'s'} · A pagar: ${money(toPay)} · Pago: ${money(paidFiltered)} · A receber: ${money(toReceive)}`;
   $('expenseList').innerHTML=filtered.length?filtered.map(i=>recordHTML(i,true)).join(''):'<p class="muted">Nenhuma conta encontrada neste mês.</p>';
   ensureRecurringForMonth(selected);
   renderRecurringList();
@@ -880,6 +916,7 @@ function resetEntryForm(){
   if($('date'))$('date').value=today();
   if($('type'))$('type').value='out';
   if($('category'))$('category').value='Moradia';
+  if($('recordCard'))$('recordCard').value='';
   if($('recordStatus'))$('recordStatus').value='pending';
   if($('installments'))$('installments').value='1';
   if($('recurringCheckbox'))$('recurringCheckbox').checked=false;
@@ -890,6 +927,7 @@ function editRecord(id){
   $('entryTitle').textContent='Editar lançamento';$('saveBtn').textContent='Salvar alterações';
   $('desc').value=item.desc;$('value').value=item.value;$('date').value=item.date;
   $('type').value=item.type;$('category').value=item.category;$('recordStatus').value=item.status;
+  if($('recordCard'))$('recordCard').value=normalizeCard(item.card);
   if($('installments'))$('installments').value='1';
   if($('recurringCheckbox'))$('recurringCheckbox').checked=item.recurring===true;
   showTab('add');
@@ -905,19 +943,20 @@ async function saveRecord(){
   const installments=editingId?1:(Number.isInteger(installmentsRaw)&&installmentsRaw>=1&&installmentsRaw<=60?installmentsRaw:1);
   const recurring=Boolean($('recurringCheckbox')?.checked);
   const category=$('category').value||'Outros';
+  const card=normalizeCard($('recordCard')?.value||'');
   const old=records,existing=editingId?records.find(i=>i.id===editingId):null;
   if(existing){
     const settledAt=status==='pending'?null:(existing.status!=='pending'&&validDate(existing.settledAt)?existing.settledAt:today());
-    const entry={id:existing.id,desc,value,type,category,date,status,settledAt,updatedAt:Date.now(),groupId:existing.groupId,recurring};
+    const entry={id:existing.id,desc,value,type,category,card,date,status,settledAt,updatedAt:Date.now(),groupId:existing.groupId,recurring};
     records=records.map(i=>i.id===existing.id?entry:i);
   }else if(installments>1){
     const groupId=randomId();
     const parts=splitInstallments(value,installments);
-    const entries=parts.map((part,i)=>({id:randomId(),desc:`${desc} - parcela ${i+1}/${installments}`,value:part,type,category,date:addMonthsClamped(date,i),status:'pending',settledAt:null,updatedAt:Date.now(),groupId,recurring:false}));
+    const entries=parts.map((part,i)=>({id:randomId(),desc:`${desc} - parcela ${i+1}/${installments}`,value:part,type,category,card,date:addMonthsClamped(date,i),status:'pending',settledAt:null,updatedAt:Date.now(),groupId,recurring:false}));
     records=[...records,...entries];
   }else{
     const settledAt=status==='pending'?null:today();
-    const entry={id:randomId(),desc,value,type,category,date,status,settledAt,updatedAt:Date.now(),groupId:recurring?randomId():undefined,recurring};
+    const entry={id:randomId(),desc,value,type,category,card,date,status,settledAt,updatedAt:Date.now(),groupId:recurring?randomId():undefined,recurring};
     records=[...records,entry];
   }
   try{
@@ -1589,12 +1628,14 @@ function validatePiridonaCommands(parsed){
       if(!validDate(cmd.date))throw new Error(`${label}: date inválida. Use AAAA-MM-DD.`);
       piridonaCheckStatus(type,status);
       const category=typeof cmd.category==='string'&&cmd.category.trim()?cmd.category.trim().slice(0,100):'Outros';
+      const card=cmd.card===undefined||cmd.card===null?'':(typeof cmd.card==='string'?cmd.card.trim():null);
+      if(card===null||!CARDS.includes(card))throw new Error(`${label}: card inválido. Use "", "Nubank - Danuzza", "Santander" ou "Nubank - meu".`);
       const id=randomId();
       if(recordIds.has(id))throw new Error(`${label}: id gerado repetido. Tente novamente.`);
       recordIds.add(id);
       const groupId=typeof cmd.groupId==='string'&&cmd.groupId?cmd.groupId.slice(0,100):undefined;
-      nextRecords.push({id,desc,value,type,category,date:cmd.date,status,settledAt:status==='pending'?null:(validDate(cmd.settledAt)?cmd.settledAt:cmd.date),updatedAt:Date.now(),groupId,recurring:cmd.recurring===true});
-      descriptions.push(`Adicionar ${type==='in'?'receita':'despesa'} "${desc}" — ${money(value)} em ${dateBR(cmd.date)} (${piridonaStatusLabel(type,status)})`);
+      nextRecords.push({id,desc,value,type,category,card,date:cmd.date,status,settledAt:status==='pending'?null:(validDate(cmd.settledAt)?cmd.settledAt:cmd.date),updatedAt:Date.now(),groupId,recurring:cmd.recurring===true});
+      descriptions.push(`Adicionar ${type==='in'?'receita':'despesa'} "${desc}" — ${money(value)} em ${dateBR(cmd.date)} (${piridonaStatusLabel(type,status)}${card?`, cartão ${card}`:', sem cartão'})`);
     }else if(action==='set_record_status'){
       const item=piridonaFindRecord(nextRecords,cmd,label);
       const status=cmd.status;
@@ -1670,7 +1711,7 @@ function buildPiridonaSummary(){
   lines.push(`Meta de economia: ${goalPercent}% · Renda planejada: ${money(Number(plan.income||0))}`);
   lines.push(`Pendentes (${pending.length}):`);
   if(!pending.length)lines.push('- nenhum lançamento pendente');
-  pending.forEach(i=>lines.push(`- [${i.id}] ${i.type==='in'?'receita':'despesa'} | ${i.desc} | ${money(i.value)} | ${i.date} | ${i.category} | ${i.status}`));
+  pending.forEach(i=>lines.push(`- [${i.id}] ${i.type==='in'?'receita':'despesa'} | ${i.desc} | ${money(i.value)} | ${i.date} | ${i.category} | ${i.status} | cartão: ${i.card?i.card:'sem cartão'}`));
   lines.push(`Investimentos (${investments.length}):`);
   if(!investments.length)lines.push('- nenhum investimento');
   investments.forEach(item=>{
@@ -1860,6 +1901,7 @@ function bindEvents(){
   $('dueSoonList')?.addEventListener('click',handleRecordAction);
   $('expenseCategory')?.addEventListener('change',renderExpenses);
   $('expenseStatus')?.addEventListener('change',renderExpenses);
+  $('expenseCard')?.addEventListener('change',renderExpenses);
   $('printSummaryBtn')?.addEventListener('click',()=>window.print());
   $('quickRow')?.addEventListener('click',e=>{const b=e.target.closest('button[data-quick-desc]');if(!b)return;$('desc').value=b.dataset.quickDesc;$('category').value=b.dataset.quickCategory||'Outros';$('type').value='out';$('value')?.focus();});
   $('recurringList')?.addEventListener('click',e=>{const b=e.target.closest('button[data-recurring-stop]');if(!b)return;if(!confirm('Parar a repetição mensal desta conta? Os lançamentos já criados não serão apagados.'))return;stopRecurring(b.dataset.recurringStop);});
