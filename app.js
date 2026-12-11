@@ -1,7 +1,7 @@
 'use strict';
 
 /*
- * Meu Controle Financeiro — versão 15.3 (CDI BCB SGS 12, apuração sem composição dentro do período, IR regressivo, coerência capital/bruto/IR/líquido, ponte de comandos da Piridona, Contas do mês, parcelamento, contas fixas, previsto, vencimentos, separação por cartão de crédito, Resumo sem o card da meta de economia e Cartões do mês com pesquisa de mês)
+ * Meu Controle Financeiro — versão 15.4 (CDI BCB SGS 12, apuração sem composição dentro do período, IR regressivo, coerência capital/bruto/IR/líquido, ponte de comandos da Piridona, Contas do mês, parcelamento, contas fixas, previsto, vencimentos, separação por cartão de crédito, Resumo sem o card da meta de economia, Cartões do mês com pesquisa de mês e cores dos lançamentos: pago em vermelho claro, recebido em azul claro)
  * Supabase Auth + cofre criptografado + IndexedDB + sincronização Realtime.
  *
  * Compatibilidade do cofre:
@@ -779,7 +779,8 @@ function recordHTML(item,actions=true,home=false){
   const groupBtns=parcel?`<button class="mini secondary" data-action="edit-group" data-id="${escapeHTML(item.id)}">Editar grupo</button><button class="mini danger" data-action="delete-group" data-id="${escapeHTML(item.id)}">Excluir grupo</button>`:'';
   const homeBtns=`<div class="record-actions"><button class="mini secondary" data-action="toggle" data-id="${escapeHTML(item.id)}">${toggleText}</button></div>`;
   const fullBtns=`<div class="record-actions"><button class="mini secondary" data-action="toggle" data-id="${escapeHTML(item.id)}">${toggleText}</button><button class="mini secondary" data-action="edit" data-id="${escapeHTML(item.id)}">Editar</button><button class="mini danger" data-action="delete" data-id="${escapeHTML(item.id)}">Excluir</button>${groupBtns}</div>`;
-  return `<article class="record${item.type==='out'&&item.status==='paid'?' record-paid':''}"><div class="record-main"><div class="record-title">${escapeHTML(item.desc)}</div><small>Data: ${dateBR(item.date)}${settlement}${parcelText} · ${escapeHTML(item.category)}${cardText}</small><span class="status ${item.status==='pending'?'pending':'completed'}">${statusLabel(item)}</span></div><div class="record-side"><strong class="amount ${item.type}">${item.type==='in'?'+':'−'} ${money(item.value)}</strong>${home?homeBtns:(actions?fullBtns:'')}</div></article>`;
+  const stateClass=item.type==='out'&&item.status==='paid'?' record-paid':(item.type==='in'&&item.status==='received'?' record-received':'');
+  return `<article class="record${stateClass}"><div class="record-main"><div class="record-title">${escapeHTML(item.desc)}</div><small>Data: ${dateBR(item.date)}${settlement}${parcelText} · ${escapeHTML(item.category)}${cardText}</small><span class="status ${item.status==='pending'?'pending':'completed'}">${statusLabel(item)}</span></div><div class="record-side"><strong class="amount ${item.type}">${item.type==='in'?'+':'−'} ${money(item.value)}</strong>${home?homeBtns:(actions?fullBtns:'')}</div></article>`;
 }
 function monthRecords(ref=currentMonth()){return records.filter(i=>effectiveDate(i).slice(0,7)===ref);}
 let homePaymentFilter='pending';
