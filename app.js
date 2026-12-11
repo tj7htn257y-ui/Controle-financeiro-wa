@@ -1,7 +1,7 @@
 'use strict';
 
 /*
- * Meu Controle Financeiro — versão 15.1 (CDI BCB SGS 12, apuração sem composição dentro do período, IR regressivo, coerência capital/bruto/IR/líquido, ponte de comandos da Piridona, Contas do mês, parcelamento, contas fixas, previsto, vencimentos e separação por cartão de crédito)
+ * Meu Controle Financeiro — versão 15.3 (CDI BCB SGS 12, apuração sem composição dentro do período, IR regressivo, coerência capital/bruto/IR/líquido, ponte de comandos da Piridona, Contas do mês, parcelamento, contas fixas, previsto, vencimentos, separação por cartão de crédito, Resumo sem o card da meta de economia e Cartões do mês com pesquisa de mês)
  * Supabase Auth + cofre criptografado + IndexedDB + sincronização Realtime.
  *
  * Compatibilidade do cofre:
@@ -753,6 +753,7 @@ function openApp(){
   if($('cloudLabel'))$('cloudLabel').textContent=currentUser?'Conta protegida · Supabase conectado':'Modo local · alterações neste aparelho';
   if($('date'))$('date').value=today();
   if($('expenseMonth'))$('expenseMonth').value=currentMonth();
+  if($('cardsMonth'))$('cardsMonth').value=currentMonth();
   if($('investmentReportMonth'))$('investmentReportMonth').value=currentMonth();
   render();
 }
@@ -783,9 +784,20 @@ function recordHTML(item,actions=true,home=false){
 function monthRecords(ref=currentMonth()){return records.filter(i=>effectiveDate(i).slice(0,7)===ref);}
 let homePaymentFilter='pending';
 
-/* v15.1: totais por cartão no mês do Resumo, pelo mês de vencimento
-   (mesmo critério de "Contas do mês": data do lançamento). Assim, a
-   soma dos cartões bate com "Falta pagar" e "Pago" de Contas do mês. */
+/* v15.1: totais por cartão, pelo mês de vencimento (data do
+   lançamento). v15.3: o mês é o escolhido na pesquisa de
+   "Cartões do mês" do Resumo (padrão: mês atual), então a soma
+   dos cartões bate com o total do mês escolhido; no mês atual,
+   bate também com "Falta pagar" e "Pago" de Contas do mês. */
+function validMonthKey(v){
+  if(!/^\d{4}-\d{2}$/.test(String(v||'')))return false;
+  const m=Number(String(v).slice(5,7));
+  return m>=1&&m<=12;
+}
+function monthLabelBR(month){
+  const [y,m]=month.split('-').map(Number);
+  return new Date(y,m-1,1).toLocaleDateString('pt-BR',{month:'long',year:'numeric'});
+}
 function cardTotalsForMonth(month){
   const expenses=records.filter(i=>i.type==='out'&&i.date.slice(0,7)===month);
   return CARDS.map(card=>{
@@ -800,7 +812,11 @@ function cardTotalsForMonth(month){
 }
 function renderCardsMonth(){
   const box=$('cardsMonthList');if(!box)return;
-  const rows=cardTotalsForMonth(currentMonth());
+  const input=$('cardsMonth');
+  const month=validMonthKey(input?.value)?input.value:currentMonth();
+  if(input&&!input.value)input.value=month;
+  if($('cardsMonthLabel'))$('cardsMonthLabel').textContent=`Mostrando ${monthLabelBR(month)}, pelo mês de vencimento.`;
+  const rows=cardTotalsForMonth(month);
   const totalPending=rows.reduce((s,r)=>s+r.pending,0);
   const totalPaid=rows.reduce((s,r)=>s+r.paid,0);
   const totalCount=rows.reduce((s,r)=>s+r.count,0);
@@ -841,6 +857,10 @@ function render(){
   if($('pendingSummary'))$('pendingSummary').textContent=`Pendente: ${money(pendingOut)} a pagar · ${money(pendingIn)} a receber`;
   const previstoIn=income+pendingIn,previstoOut=expense+pendingOut,previsto=previstoIn-previstoOut;
   if($('previstoSummary'))$('previstoSummary').innerHTML=`Saldo previsto do mês: <strong class="${previsto<0?'negative':''}">${money(previsto)}</strong> (receita prevista ${money(previstoIn)} − despesa prevista ${money(previstoOut)})`;
+  /* v15.2: o card da meta saiu do Resumo; os elementos goalText/
+     goalProgress/goalRing não existem mais no HTML e os acessos
+     abaixo são protegidos. O dado da meta continua no cofre e a
+     configuração continua na aba Planejar (goalPercent). */
   const target=income*goalPercent/100;
   if($('goalText'))$('goalText').textContent=`Meta: ${goalPercent}% da renda recebida (${money(target)}). Saldo realizado: ${money(income-expense)}.`;
   const goalPct=target>0?Math.max(0,Math.min(100,(income-expense)/target*100)):0;
@@ -890,9 +910,11 @@ function renderExpenses(){
   if(!$('expenseList'))return;
   const selected=$('expenseMonth')?.value||currentMonth(),query=($('expenseSearch')?.value||'').trim().toLocaleLowerCase('pt-BR');
   const catFilter=$('expenseCategory')?.value||'',statusFilter=$('expenseStatus')?.value||'';
-  /* '__all__' = todos os cartões; '' = só sem cartão. */
-  const cardFilter=$('expenseCard')?$('expenseCard').value:'__all__';
-  const filtered=records.filter(i=>i.date.slice(0,7)===selected&&(!query||i.desc.toLocaleLowerCase('pt-BR').includes(query)||i.category.toLocaleLowerCase('pt-BR').includes(query)||(i.card||'').toLocaleLowerCase('pt-BR').includes(query))&&(!catFilter||i.category===catFilter)&&(!statusFilter||i.status===statusFilter)&&(cardFilter==='__all__'||normalizeCard(i.card)===cardFilter)).sort((a,b)=>{
+  /* v15.3: sem filtro por cartão na aba Gastos — cada gasto continua
+     discriminado com o cartão na linha de detalhes, e o total por
+     cartão/mês fica na pesquisa de "Cartões do mês" do Resumo. A
+     pesquisa por texto continua encontrando pelo nome do cartão. */
+  const filtered=records.filter(i=>i.date.slice(0,7)===selected&&(!query||i.desc.toLocaleLowerCase('pt-BR').includes(query)||i.category.toLocaleLowerCase('pt-BR').includes(query)||(i.card||'').toLocaleLowerCase('pt-BR').includes(query))&&(!catFilter||i.category===catFilter)&&(!statusFilter||i.status===statusFilter)).sort((a,b)=>{
     const aPaid=a.type==='out'&&a.status==='paid'?1:0;
     const bPaid=b.type==='out'&&b.status==='paid'?1:0;
     return aPaid-bPaid||b.date.localeCompare(a.date);
@@ -1901,7 +1923,8 @@ function bindEvents(){
   $('dueSoonList')?.addEventListener('click',handleRecordAction);
   $('expenseCategory')?.addEventListener('change',renderExpenses);
   $('expenseStatus')?.addEventListener('change',renderExpenses);
-  $('expenseCard')?.addEventListener('change',renderExpenses);
+  $('cardsMonth')?.addEventListener('change',renderCardsMonth);
+  $('cardsMonth')?.addEventListener('input',renderCardsMonth);
   $('printSummaryBtn')?.addEventListener('click',()=>window.print());
   $('quickRow')?.addEventListener('click',e=>{const b=e.target.closest('button[data-quick-desc]');if(!b)return;$('desc').value=b.dataset.quickDesc;$('category').value=b.dataset.quickCategory||'Outros';$('type').value='out';$('value')?.focus();});
   $('recurringList')?.addEventListener('click',e=>{const b=e.target.closest('button[data-recurring-stop]');if(!b)return;if(!confirm('Parar a repetição mensal desta conta? Os lançamentos já criados não serão apagados.'))return;stopRecurring(b.dataset.recurringStop);});
@@ -1915,6 +1938,7 @@ async function boot(){
   bindEvents();
   if($('date'))$('date').value=today();
   if($('expenseMonth'))$('expenseMonth').value=currentMonth();
+  if($('cardsMonth'))$('cardsMonth').value=currentMonth();
   resetEntryForm();
   $('lock')?.classList.remove('hidden');$('app')?.classList.add('hidden');
   $('createBtn')?.classList.remove('hidden');$('loginBtn')?.classList.remove('hidden');$('offlineBtn')?.classList.remove('hidden');
