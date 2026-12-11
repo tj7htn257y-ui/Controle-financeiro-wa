@@ -132,6 +132,9 @@
     .due-soon { color:var(--yellow); }
     .overdue { color:var(--red); }
     .parcel-tag { color:#8fc7ff; }
+    .card-tag { color:#ffd479; }
+    .card-totals { display:flex; flex-direction:column; gap:2px; text-align:right; font-size:14px; }
+    .card-total-row { border-top:2px solid var(--line); }
     .quick-row { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0; }
     .quick-row button { width:auto; min-height:44px; padding:10px 14px; background:var(--panel2); border:1px solid var(--line); }
     label.check-label { display:flex; gap:10px; align-items:flex-start; color:var(--text); font-size:14px; line-height:1.5; }
@@ -428,6 +431,17 @@
       </div>
 
       <div class="card">
+        <h2>Cartões do mês</h2>
+        <p class="muted section-note">
+          Total de cada cartão neste mês, pelo mês de vencimento.
+          A soma dos cartões bate com "Falta pagar" e "Pago" de
+          Contas do mês. Lançamentos antigos, sem cartão informado,
+          ficam em "Sem cartão".
+        </p>
+        <div id="cardsMonthList" aria-live="polite"></div>
+      </div>
+
+      <div class="card">
         <h2>Vence nos próximos 7 dias</h2>
         <div id="dueSoonList" aria-live="polite"></div>
       </div>
@@ -489,9 +503,9 @@
         <label for="expenseMonth">Pesquisar por mês</label>
         <input id="expenseMonth" type="month">
 
-        <label for="expenseSearch">Pesquisar descrição ou categoria</label>
+        <label for="expenseSearch">Pesquisar descrição, categoria ou cartão</label>
         <input id="expenseSearch" type="search"
-          placeholder="Digite para filtrar...">
+          placeholder="Digite para filtrar (também busca o cartão)...">
 
         <div class="formgrid">
           <div>
@@ -520,6 +534,15 @@
             </select>
           </div>
         </div>
+
+        <label for="expenseCard">Filtrar por cartão</label>
+        <select id="expenseCard">
+          <option value="__all__">Todos os cartões</option>
+          <option value="Nubank - Danuzza">Nubank - Danuzza</option>
+          <option value="Santander">Santander</option>
+          <option value="Nubank - meu">Nubank - meu</option>
+          <option value="">Sem cartão</option>
+        </select>
 
         <p id="expenseTotals" class="muted"></p>
         <div id="expenseList"></div>
@@ -575,6 +598,14 @@
           <option value="pending">Pendente</option>
           <option value="paid">Pago</option>
           <option value="received">Recebido</option>
+        </select>
+
+        <label for="recordCard">Cartão</label>
+        <select id="recordCard">
+          <option value="">Sem cartão (débito, Pix ou dinheiro)</option>
+          <option value="Nubank - Danuzza">Nubank - Danuzza</option>
+          <option value="Santander">Santander</option>
+          <option value="Nubank - meu">Nubank - meu</option>
         </select>
 
         <p class="muted" style="margin-top:14px">Lançamentos frequentes — toque para preencher:</p>
@@ -756,7 +787,7 @@
         <textarea id="piridonaSummary" readonly placeholder="Toque em &quot;Copiar resumo para a Piridona&quot; para gerar o resumo dos lançamentos pendentes, investimentos, meta e planejamento."></textarea>
 
         <label for="piridonaCommands">Cole aqui os comandos em JSON</label>
-        <textarea id="piridonaCommands" placeholder='{"version":1,"commands":[{"action":"add_record","type":"out","desc":"Mercado","value":150.00,"date":"2026-12-07","category":"Alimentação","status":"pending"}]}'></textarea>
+        <textarea id="piridonaCommands" placeholder='{"version":1,"commands":[{"action":"add_record","type":"out","desc":"Mercado","value":150.00,"date":"2026-12-07","category":"Alimentação","status":"pending","card":"Santander"}]}'></textarea>
 
         <label for="piridonaFile">Ou escolha um arquivo .json com os comandos</label>
         <input id="piridonaFile" type="file" accept=".json,application/json">
@@ -796,7 +827,7 @@
 
   </main>
 
-  <script src="./app.js?v=15.0"></script>
+  <script src="./app.js?v=15.1"></script>
 
 </body>
 </html>
