@@ -370,6 +370,59 @@ PUBLICAR A VERSÃO 15.3
    pesquisa de mês; na aba Gastos, não há mais o filtro por
    cartão, mas cada gasto continua mostrando o cartão dele.
 
+O QUE MUDOU (versão 15.4) — CORES DE PAGO E RECEBIDO
+--------------------------------------------------------
+
+Base: a versão 15.3 (que já inclui a separação por cartão da
+15.1, o Resumo sem o card da meta de economia da 15.2 e os
+Cartões do mês com pesquisa de mês da 15.3), com os botões
+"Contas do mês" do Resumo, a ponte "Comandos da Piridona" e os
+cálculos de investimento (BCB SGS 12, apuração e coerência)
+mantidos sem alteração. O Service Worker foi atualizado para
+v15.4, com cache mcf-offline-v15-4.
+
+Novidade: a pedido do usuário, as cores de destaque dos
+lançamentos nas listas (aba Gastos e últimos lançamentos do
+Resumo) foram trocadas, mantendo o mesmo tom claro:
+
+- Lançamento pago (despesa paga): destaque em vermelho claro
+  (fundo translúcido, borda suave e selo "Pago" em vermelho).
+  Antes o pago era azul claro.
+- Lançamento recebido (receita recebida): destaque em azul
+  claro, o mesmo azul que antes era do pago, com selo
+  "Recebido" em azul. Antes o recebido não tinha destaque.
+- Lançamento pendente (A pagar / A receber): continua sem
+  destaque de fundo, como antes.
+- Os valores continuam como estavam: receita em verde com +,
+  despesa em vermelho com −.
+- Nada mais mudou: campo "card" e seus valores, seletor de
+  cartão no Lançar/editar, parcelamento e contas fixas
+  herdando o cartão, Cartões do mês com pesquisa de mês no
+  Resumo, sem filtro de cartão na aba Gastos, Contas do mês,
+  meta de economia fora do Resumo (só na configuração da aba
+  Planejar), investimentos, criptografia, Supabase e chaves
+  de armazenamento seguem iguais, sem migração — o cofre
+  atual abre igual.
+
+PUBLICAR A VERSÃO 15.4
+------------------------
+
+1. (Recomendado) Antes de publicar, exporte um backup em
+   Ajustes → Segurança e backup e guarde o arquivo.
+2. No repositório do GitHub Pages, substitua os arquivos da raiz
+   pelos do zip da v15.4: index.html, app.js, sw.js,
+   manifest.json, icon-192.png e icon-512.png. No mínimo,
+   index.html + app.js + sw.js precisam ser substituídos juntos.
+   (Se alguma versão anterior ainda não foi publicada, publicar
+   direto a v15.4 já inclui todas as mudanças.)
+3. Não apague os dados do Safari nem os dados do site: o cofre
+   local e a conta continuam os mesmos.
+4. Abra o aplicativo online uma vez para ele baixar a versão nova
+   (cache mcf-offline-v15-4). Entre com a mesma conta e a mesma
+   senha de sempre e confira na aba Gastos: o que foi pago fica
+   em vermelho claro, o que foi recebido fica em azul claro e o
+   pendente continua sem destaque.
+
 BASE DE CÁLCULO — BCB SGS 12 E APURAÇÃO
 ----------------------------------------
 
