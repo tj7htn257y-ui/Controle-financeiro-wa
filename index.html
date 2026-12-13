@@ -15,10 +15,11 @@
   <title>Meu Controle Financeiro</title>
 
   <style>
-    /* v15.5: visual clean inspirado em app de banco — topo verde
-       arredondado com saldo em destaque, fundo claro, cards brancos
-       arredondados, grade de atalhos e navegação inferior.
-       Somente visual: IDs, handlers e lógica iguais à v15.4. */
+    /* v15.6: visual clean em verde da v15.5, com o Resumo mais
+       limpo — "Contas do mês" e "Cartões do mês" saíram da tela
+       aberta e viraram painéis próprios (Contas por mês e
+       Cartões), abertos pelos atalhos, cada um com pesquisa de
+       mês para ver meses passados e futuros. */
     :root {
       --bg:#f2f4f3;
       --panel:#ffffff;
@@ -115,6 +116,7 @@
       display:flex; align-items:center; justify-content:center; font-size:24px;
     }
     .shortcut:active .ico { background:#dcefe2; }
+    .back-btn { width:auto; min-height:44px; padding:10px 16px; border-radius:20px; margin-top:14px; }
 
     input,select,button,textarea {
       font:inherit;
@@ -200,7 +202,7 @@
     @media print {
       body { background:#fff; color:#000; padding:0; }
       nav, .top-actions, footer, button, .shortcuts-card { display:none !important; }
-      #planning, #expenses, #add, #investments, #settings { display:none !important; }
+      #planning, #expenses, #add, #investments, #settings, #contasMes, #cartoes { display:none !important; }
       header { background:#fff; color:#000; }
       header .muted, #pendingSummary, #previstoSummary { color:#444; }
       .card { border:1px solid #999; box-shadow:none; break-inside:avoid; }
@@ -382,20 +384,36 @@
         <div class="shortcuts">
           <button type="button" class="shortcut" data-tab="add"><span class="ico">➕</span>Lançar</button>
           <button type="button" class="shortcut" data-tab="expenses"><span class="ico">🧾</span>Gastos</button>
-          <button type="button" class="shortcut" data-tab="home"
-            onclick="setTimeout(()=>document.getElementById('cardsCard').scrollIntoView({behavior:'smooth'}),60)"><span class="ico">💳</span>Cartões</button>
+          <button type="button" class="shortcut" data-tab="cartoes"><span class="ico">💳</span>Cartões</button>
           <button type="button" class="shortcut" data-tab="investments"><span class="ico">📈</span>Investir</button>
           <button type="button" class="shortcut" data-tab="planning"><span class="ico">🎯</span>Planejar</button>
-          <button type="button" class="shortcut" data-tab="home"
-            onclick="setTimeout(()=>document.getElementById('contasCard').scrollIntoView({behavior:'smooth'}),60)"><span class="ico">📅</span>Contas do mês</button>
+          <button type="button" class="shortcut" data-tab="contasMes"><span class="ico">📅</span>Contas por mês</button>
           <button type="button" class="shortcut" data-tab="settings"><span class="ico">⚙️</span>Ajustes</button>
           <button type="button" class="shortcut" data-tab="settings"
             onclick="setTimeout(()=>document.getElementById('piridonaCard').scrollIntoView({behavior:'smooth'}),60)"><span class="ico">🎙️</span>Piridona</button>
         </div>
       </div>
 
+      <div class="card">
+        <h2>Vence nos próximos 7 dias</h2>
+        <div id="dueSoonList" aria-live="polite"></div>
+      </div>
+
+    </section>
+
+
+    <section id="contasMes" class="hidden">
+      <button type="button" class="secondary back-btn" data-tab="home">← Voltar ao Resumo</button>
       <div class="card" id="contasCard">
-        <h2>Contas do mês</h2>
+        <h2>Contas por mês</h2>
+        <p class="muted section-note">
+          Pesquise qualquer mês, passado ou futuro, para ver as
+          contas daquele mês pelo vencimento: o que falta pagar e
+          o que já foi pago.
+        </p>
+        <label for="contasMonth">Pesquisar mês das contas</label>
+        <input id="contasMonth" type="month">
+        <p id="contasMonthLabel" class="muted" aria-live="polite"></p>
         <div class="payment-summary">
           <button id="homePendingBtn" class="payment-filter active" type="button">
             <span>Falta pagar</span>
@@ -408,9 +426,12 @@
         </div>
         <div id="homePaymentList" aria-live="polite"></div>
       </div>
+    </section>
 
+    <section id="cartoes" class="hidden">
+      <button type="button" class="secondary back-btn" data-tab="home">← Voltar ao Resumo</button>
       <div class="card" id="cardsCard">
-        <h2>Cartões do mês</h2>
+        <h2>Cartões</h2>
         <p class="muted section-note">
           Pesquise o mês para ver quanto já está em cada cartão
           naquele mês, pelo mês de vencimento. A soma dos cartões
@@ -422,12 +443,6 @@
         <p id="cardsMonthLabel" class="muted" aria-live="polite"></p>
         <div id="cardsMonthList" aria-live="polite"></div>
       </div>
-
-      <div class="card">
-        <h2>Vence nos próximos 7 dias</h2>
-        <div id="dueSoonList" aria-live="polite"></div>
-      </div>
-
     </section>
 
     <section id="planning" class="hidden">
@@ -800,7 +815,7 @@
 
   </main>
 
-  <script src="./app.js?v=15.5"></script>
+  <script src="./app.js?v=15.6"></script>
 
 </body>
 </html>
