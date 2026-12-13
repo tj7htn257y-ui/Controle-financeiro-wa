@@ -423,6 +423,66 @@ PUBLICAR A VERSÃO 15.4
    em vermelho claro, o que foi recebido fica em azul claro e o
    pendente continua sem destaque.
 
+O QUE MUDOU (versão 15.5) — VISUAL CLEAN EM VERDE
+--------------------------------------------------------
+
+Base: a versão 15.4. Mudança SOMENTE visual, inspirada em
+aplicativo de banco (topo colorido arredondado com saldo em
+destaque, fundo claro, cards brancos arredondados, grade de
+atalhos e navegação inferior), mantendo o verde do aplicativo
+no lugar do vermelho da referência. O Service Worker foi
+atualizado para v15.5, com cache mcf-offline-v15-5, e o
+app.js é carregado como app.js?v=15.5.
+
+- Topo verde (gradiente verde escuro) arredondado embaixo, com
+  título, mês, status da nuvem, botões Sincronizar/Sair em
+  pílulas, saldo realizado em destaque grande, olho para
+  ocultar/mostrar os valores do topo (só esconde na tela, não
+  altera dados) e Recebido/Pago em blocos translúcidos, com
+  pendente/previsto logo abaixo.
+- Fundo claro (cinza bem claro) e cards brancos com cantos
+  arredondados e sombra leve em todas as abas (Resumo, Gastos,
+  Lançar, Investir, Planejar, Ajustes e login).
+- Grade de Atalhos no Resumo (Lançar, Gastos, Cartões,
+  Investir, Planejar, Contas do mês, Ajustes e Piridona),
+  usando a navegação existente; Cartões, Contas do mês e
+  Piridona rolam até o card correspondente.
+- Navegação inferior fixa branca, com ícone e nome de cada
+  aba; a aba ativa fica em verde.
+- Campos claros arredondados, botões verdes em pílula quando
+  cabível, alvos de toque confortáveis e área segura do
+  iPhone respeitada.
+- Destaques mantidos: pago em vermelho claro e recebido em
+  azul claro, no mesmo tom claro (fundos translúcidos iguais
+  aos da 15.4; só os selos "Pago"/"Recebido" foram ajustados
+  para leitura sobre o fundo claro). Pendente sem destaque.
+- Nada de lógica mudou: cálculos de investimento (BCB SGS 12,
+  apuração e coerência das quatro figuras), criptografia,
+  Supabase, sincronização, dados salvos, IDs de elementos,
+  separação por cartão, Cartões do mês com pesquisa de mês,
+  Gastos sem filtro de cartão mas com o cartão em cada gasto,
+  Contas do mês, Comandos da Piridona e meta de economia fora
+  do Resumo seguem iguais, sem migração — o cofre atual abre
+  igual. No app.js só o comentário de versão mudou.
+
+PUBLICAR A VERSÃO 15.5
+------------------------
+
+1. (Recomendado) Antes de publicar, exporte um backup em
+   Ajustes → Segurança e backup e guarde o arquivo.
+2. No repositório do GitHub Pages, substitua os arquivos da
+   raiz pelos do zip da v15.5: index.html, app.js, sw.js,
+   manifest.json, icon-192.png e icon-512.png. No mínimo,
+   index.html + app.js + sw.js precisam ser substituídos
+   juntos. (Publicar direto a v15.5 já inclui todas as
+   mudanças das versões anteriores ainda não publicadas.)
+3. Não apague os dados do Safari nem os dados do site: o
+   cofre local e a conta continuam os mesmos.
+4. Abra o aplicativo online uma vez para ele baixar a versão
+   nova (cache mcf-offline-v15-5). Entre com a mesma conta e
+   a mesma senha de sempre e confira: topo verde com o saldo,
+   atalhos no Resumo, navegação embaixo e os cartões do mês.
+
 BASE DE CÁLCULO — BCB SGS 12 E APURAÇÃO
 ----------------------------------------
 
