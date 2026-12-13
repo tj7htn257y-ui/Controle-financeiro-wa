@@ -483,6 +483,61 @@ PUBLICAR A VERSÃO 15.5
    a mesma senha de sempre e confira: topo verde com o saldo,
    atalhos no Resumo, navegação embaixo e os cartões do mês.
 
+O QUE MUDOU (versão 15.6) — RESUMO LIMPO: CONTAS POR MÊS E CARTÕES
+-------------------------------------------------------------------
+
+Base: a versão 15.5 (visual clean em verde). O Resumo ficou
+mais limpo: as seções abertas "Contas do mês" e "Cartões do
+mês" saíram da tela do Resumo e viraram painéis próprios,
+abertos pelos atalhos. O Service Worker foi atualizado para
+v15.6, com cache mcf-offline-v15-6, e o app.js é carregado
+como app.js?v=15.6.
+
+- Atalho "Contas por mês" (antes "Contas do mês"): abre o
+  painel Contas por mês, com pesquisa de mês para ver
+  qualquer mês, passado ou futuro (padrão: mês atual), pelo
+  mês de vencimento. Dentro dele ficam os botões Falta pagar
+  e Pago com os totais daquele mês e a lista de contas, com
+  marcar como paga funcionando igual a antes.
+- Atalho "Cartões" (já existia): abre o painel Cartões, com a
+  mesma estrutura que estava em "Cartões do mês" — pesquisa
+  de mês (padrão: mês atual) e totais por cartão (Nubank -
+  Danuzza, Santander, Nubank - meu e Sem cartão) com a pagar,
+  já pago e quantidade, somando o total do mês escolhido.
+- Nos dois painéis há o botão "Voltar ao Resumo" e a barra
+  inferior continua disponível, marcando Resumo.
+- No Resumo ficam o topo verde com saldo, os atalhos e
+  "Vence nos próximos 7 dias".
+- Meses futuros mostram os lançamentos já existentes naquele
+  mês (parcelas etc.). Contas fixas mensais continuam entrando
+  pela regra atual, quando o mês chega/é aberto.
+- Nada de lógica de cálculo mudou: investimentos (BCB SGS 12,
+  apuração e coerência das quatro figuras), criptografia,
+  Supabase, sincronização, dados salvos, separação por cartão,
+  Gastos sem filtro de cartão mas com o cartão em cada gasto,
+  pago em vermelho claro, recebido em azul claro, Comandos da
+  Piridona, olho de ocultar saldo e meta de economia fora do
+  Resumo seguem iguais, sem migração.
+
+PUBLICAR A VERSÃO 15.6
+------------------------
+
+1. (Recomendado) Antes de publicar, exporte um backup em
+   Ajustes → Segurança e backup e guarde o arquivo.
+2. No repositório do GitHub Pages, substitua os arquivos da
+   raiz pelos do zip da v15.6: index.html, app.js, sw.js,
+   manifest.json, icon-192.png e icon-512.png. No mínimo,
+   index.html + app.js + sw.js precisam ser substituídos
+   juntos. (Publicar direto a v15.6 já inclui todas as
+   mudanças das versões anteriores ainda não publicadas.)
+3. Não apague os dados do Safari nem os dados do site: o
+   cofre local e a conta continuam os mesmos.
+4. Abra o aplicativo online uma vez para ele baixar a versão
+   nova (cache mcf-offline-v15-6). Entre com a mesma conta e
+   a mesma senha de sempre e confira: Resumo limpo, atalho
+   Contas por mês abrindo o painel com pesquisa de mês e
+   atalho Cartões abrindo os totais por cartão.
+
 BASE DE CÁLCULO — BCB SGS 12 E APURAÇÃO
 ----------------------------------------
 
