@@ -15,11 +15,11 @@
   <title>Meu Controle Financeiro</title>
 
   <style>
-    /* v15.6: visual clean em verde da v15.5, com o Resumo mais
-       limpo — "Contas do mês" e "Cartões do mês" saíram da tela
-       aberta e viraram painéis próprios (Contas por mês e
-       Cartões), abertos pelos atalhos, cada um com pesquisa de
-       mês para ver meses passados e futuros. */
+    /* v15.7: Glass Mode em todos os botões (fundo translúcido,
+       blur, borda clara suave e sombra leve) e destaque azul
+       claro só no botão selecionado/ativo. Base: visual clean
+       verde da v15.5 e Resumo limpo da v15.6 (painéis Contas
+       por mês e Cartões). Nome no app: Quiridona. */
     :root {
       --bg:#f2f4f3;
       --panel:#ffffff;
@@ -32,6 +32,12 @@
       --line:#e2eae4;
       --yellow:#8a6d1a;
       --shadow:0 2px 10px rgba(14,59,40,.07);
+      --glass-blur:blur(12px) saturate(1.5);
+      --glass-border:rgba(255,255,255,.55);
+      --glass-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 4px 14px rgba(14,59,40,.10);
+      --sel-bg:linear-gradient(135deg,rgba(186,225,255,.92),rgba(140,200,255,.82));
+      --sel-border:rgba(46,140,225,.65);
+      --sel-text:#0a4a82;
     }
 
     * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
@@ -67,7 +73,10 @@
     .balance { font-size:38px; font-weight:800; margin:4px 0 2px; line-height:1.1; letter-spacing:-.5px; }
     #eyeBtn {
       width:44px; min-height:44px; padding:0; border-radius:50%;
-      background:rgba(255,255,255,.14); color:#fff; font-size:19px; flex:none;
+      background:linear-gradient(135deg,rgba(255,255,255,.28),rgba(255,255,255,.12));
+      -webkit-backdrop-filter:var(--glass-blur); backdrop-filter:var(--glass-blur);
+      border:1px solid rgba(255,255,255,.4); color:#fff; font-size:19px; flex:none;
+      box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 4px 12px rgba(0,0,0,.18);
     }
     header.values-hidden .balance,
     header.values-hidden .stat strong,
@@ -85,12 +94,19 @@
     .top-actions { display:flex; gap:8px; flex:none; }
     .top-actions button {
       width:auto; min-height:38px; padding:7px 11px; border-radius:20px;
-      font-size:12px; white-space:nowrap; background:rgba(255,255,255,.16); color:#fff;
+      font-size:12px; white-space:nowrap; color:#fff;
+      background:linear-gradient(135deg,rgba(255,255,255,.30),rgba(255,255,255,.13));
+      -webkit-backdrop-filter:var(--glass-blur); backdrop-filter:var(--glass-blur);
+      border:1px solid rgba(255,255,255,.42);
+      box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 4px 12px rgba(0,0,0,.16);
     }
-    .top-actions #homeLogoutBtn { background:rgba(255,255,255,.16); }
     #printSummaryBtn {
       width:auto; min-height:40px; padding:8px 14px; border-radius:20px;
-      background:rgba(255,255,255,.16); color:#fff; font-size:12.5px; margin-top:12px;
+      color:#fff; font-size:12.5px; margin-top:12px;
+      background:linear-gradient(135deg,rgba(255,255,255,.30),rgba(255,255,255,.13));
+      -webkit-backdrop-filter:var(--glass-blur); backdrop-filter:var(--glass-blur);
+      border:1px solid rgba(255,255,255,.42);
+      box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 4px 12px rgba(0,0,0,.16);
     }
     header .backup-notice { margin-top:12px; }
 
@@ -110,12 +126,20 @@
       display:flex; flex-direction:column; align-items:center; gap:7px;
       color:var(--text); font-size:12px; font-weight:550;
     }
+    .shortcut { background:none; border:0; box-shadow:none; -webkit-backdrop-filter:none; backdrop-filter:none; }
     .shortcut .ico {
       width:56px; height:56px; border-radius:17px;
-      background:var(--panel2); border:1px solid var(--line);
+      background:linear-gradient(135deg,rgba(255,255,255,.78),rgba(227,240,232,.55));
+      -webkit-backdrop-filter:var(--glass-blur); backdrop-filter:var(--glass-blur);
+      border:1px solid var(--glass-border); box-shadow:var(--glass-shadow);
       display:flex; align-items:center; justify-content:center; font-size:24px;
     }
     .shortcut:active .ico { background:#dcefe2; }
+    .shortcut.active { background:none; border:0; box-shadow:none; color:var(--sel-text); }
+    .shortcut.active .ico {
+      background:var(--sel-bg); border:1px solid var(--sel-border);
+      box-shadow:inset 0 1px 0 rgba(255,255,255,.75),0 4px 14px rgba(46,140,225,.28);
+    }
     .back-btn { width:auto; min-height:44px; padding:10px 16px; border-radius:20px; margin-top:14px; }
 
     input,select,button,textarea {
@@ -138,10 +162,32 @@
       line-height:1.5;
     }
 
-    button { background:var(--green); border:0; color:#fff; font-weight:650; cursor:pointer; }
-    button.secondary { background:var(--panel2); border:1px solid var(--line); color:var(--green-dark); }
-    button.danger { background:#f7e3e1; border:1px solid #eec9c5; color:#8c2b24; }
+    button {
+      background:linear-gradient(135deg,rgba(29,122,76,.90),rgba(14,59,40,.88));
+      -webkit-backdrop-filter:var(--glass-blur); backdrop-filter:var(--glass-blur);
+      border:1px solid rgba(255,255,255,.35); color:#fff; font-weight:650; cursor:pointer;
+      box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 4px 14px rgba(14,59,40,.18);
+    }
+    button:active { filter:brightness(1.08); }
+    button.secondary {
+      background:linear-gradient(135deg,rgba(255,255,255,.72),rgba(233,242,237,.58));
+      -webkit-backdrop-filter:var(--glass-blur); backdrop-filter:var(--glass-blur);
+      border:1px solid var(--glass-border); color:var(--green-dark);
+      box-shadow:var(--glass-shadow);
+    }
+    button.danger {
+      background:linear-gradient(135deg,rgba(252,232,230,.82),rgba(247,211,208,.68));
+      -webkit-backdrop-filter:var(--glass-blur); backdrop-filter:var(--glass-blur);
+      border:1px solid rgba(238,180,174,.75); color:#8c2b24;
+      box-shadow:inset 0 1px 0 rgba(255,255,255,.6),0 4px 14px rgba(140,43,36,.10);
+    }
     button:disabled { opacity:.55; cursor:not-allowed; }
+    /* Selecionado/ativo: azul claro bem visível, só nele. */
+    button.active {
+      background:var(--sel-bg); color:var(--sel-text);
+      border:1px solid var(--sel-border);
+      box-shadow:inset 0 1px 0 rgba(255,255,255,.75),0 4px 14px rgba(46,140,225,.28);
+    }
 
     label { display:block; font-size:13px; color:var(--muted); margin:11px 0 6px; }
     .formgrid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
@@ -158,17 +204,25 @@
     nav {
       position:fixed; bottom:0; left:0; right:0; z-index:10;
       display:grid; grid-template-columns:repeat(6,minmax(0,1fr));
-      background:rgba(255,255,255,.97);
-      border-top:1px solid var(--line);
+      background:linear-gradient(180deg,rgba(255,255,255,.78),rgba(244,248,246,.66));
+      -webkit-backdrop-filter:blur(18px) saturate(1.6); backdrop-filter:blur(18px) saturate(1.6);
+      border-top:1px solid rgba(255,255,255,.65);
+      box-shadow:0 -4px 18px rgba(14,59,40,.08);
       padding:6px 6px calc(6px + env(safe-area-inset-bottom));
     }
-    nav button {
-      background:none; border:0; color:var(--muted);
+    /* Não selecionado: sem fundo, apagado — só o ativo destaca. */
+    nav button, nav button.secondary {
+      background:none; border:1px solid transparent; box-shadow:none;
+      -webkit-backdrop-filter:none; backdrop-filter:none; color:var(--muted);
       display:flex; flex-direction:column; align-items:center; gap:2px;
       padding:6px 2px; font-size:11px; font-weight:600; min-height:52px; border-radius:14px;
     }
-    nav button .nav-ico { font-size:20px; line-height:1.15; filter:grayscale(1); opacity:.55; }
-    nav button.active { color:var(--green); background:#e7f4ec; }
+    nav button .nav-ico { font-size:20px; line-height:1.15; filter:grayscale(1); opacity:.5; }
+    nav button.active {
+      color:var(--sel-text); background:var(--sel-bg);
+      border:1px solid var(--sel-border);
+      box-shadow:inset 0 1px 0 rgba(255,255,255,.75),0 4px 14px rgba(46,140,225,.28);
+    }
     nav button.active .nav-ico { filter:none; opacity:1; }
 
     footer { text-align:center; color:var(--muted); font-size:11px; padding:22px; }
@@ -190,7 +244,12 @@
     .card-totals { display:flex; flex-direction:column; gap:2px; text-align:right; font-size:14px; }
     .card-total-row { border-top:2px solid var(--line); }
     .quick-row { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0; }
-    .quick-row button { width:auto; min-height:44px; padding:10px 14px; border-radius:20px; background:var(--panel2); border:1px solid var(--line); color:var(--green-dark); }
+    .quick-row button {
+      width:auto; min-height:44px; padding:10px 14px; border-radius:20px; color:var(--green-dark);
+      background:linear-gradient(135deg,rgba(255,255,255,.72),rgba(233,242,237,.58));
+      -webkit-backdrop-filter:var(--glass-blur); backdrop-filter:var(--glass-blur);
+      border:1px solid var(--glass-border); box-shadow:var(--glass-shadow);
+    }
     label.check-label { display:flex; gap:10px; align-items:flex-start; color:var(--text); font-size:14px; line-height:1.5; }
     label.check-label input { width:auto; min-height:24px; margin-top:2px; accent-color:var(--green); }
     .backup-notice { background:#fdf3d7; border:1px solid #ecd9a0; color:#7a5c10; border-radius:12px; padding:10px 12px; line-height:1.5; }
@@ -234,13 +293,17 @@
     .payment-summary { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:12px 0 14px; }
     button.payment-filter {
       display:flex; flex-direction:column; align-items:flex-start; gap:6px;
-      min-height:70px; padding:12px; border-radius:16px;
-      background:var(--panel2); border:1px solid var(--line);
-      color:var(--text); text-align:left;
+      min-height:70px; padding:12px; border-radius:16px; text-align:left; color:var(--text);
+      background:linear-gradient(135deg,rgba(255,255,255,.74),rgba(233,242,237,.56));
+      -webkit-backdrop-filter:var(--glass-blur); backdrop-filter:var(--glass-blur);
+      border:1px solid var(--glass-border); box-shadow:var(--glass-shadow);
     }
     button.payment-filter strong { font-size:17px; }
-    button.payment-filter.active { outline:2px solid var(--green); background:#e7f4ec; color:var(--green-dark); }
-    button.payment-filter.active span { color:var(--green); }
+    button.payment-filter.active {
+      background:var(--sel-bg); border:1px solid var(--sel-border); color:var(--sel-text);
+      box-shadow:inset 0 1px 0 rgba(255,255,255,.75),0 4px 14px rgba(46,140,225,.28);
+    }
+    button.payment-filter.active span { color:var(--sel-text); }
 
     .record-main { min-width:0; flex:1; }
     .record-title { font-weight:650; overflow-wrap:anywhere; }
@@ -390,7 +453,7 @@
           <button type="button" class="shortcut" data-tab="contasMes"><span class="ico">📅</span>Contas por mês</button>
           <button type="button" class="shortcut" data-tab="settings"><span class="ico">⚙️</span>Ajustes</button>
           <button type="button" class="shortcut" data-tab="settings"
-            onclick="setTimeout(()=>document.getElementById('piridonaCard').scrollIntoView({behavior:'smooth'}),60)"><span class="ico">🎙️</span>Piridona</button>
+            onclick="setTimeout(()=>document.getElementById('piridonaCard').scrollIntoView({behavior:'smooth'}),60)"><span class="ico">🎙️</span>Quiridona</button>
         </div>
       </div>
 
@@ -763,16 +826,16 @@
       </div>
 
 <div class="card" id="piridonaCard">
-        <h2>Comandos da Piridona — gerenciar por voz</h2>
+        <h2>Comandos da Quiridona — gerenciar por voz</h2>
         <p class="muted section-note">
-          1) Fale com a Piridona no WhatsApp, ela monta os comandos.
+          1) Fale com a Quiridona no WhatsApp, ela monta os comandos.
           2) Cole aqui e confira a prévia.
           3) Aplique — só o app, com sua senha já aberta, altera os dados.
         </p>
 
-        <button id="piridonaCopyBtn" type="button">Copiar resumo para a Piridona</button>
+        <button id="piridonaCopyBtn" type="button">Copiar resumo para a Quiridona</button>
         <label for="piridonaSummary">Resumo dos dados atuais (só texto, sem senha)</label>
-        <textarea id="piridonaSummary" readonly placeholder="Toque em &quot;Copiar resumo para a Piridona&quot; para gerar o resumo dos lançamentos pendentes, investimentos, meta e planejamento."></textarea>
+        <textarea id="piridonaSummary" readonly placeholder="Toque em &quot;Copiar resumo para a Quiridona&quot; para gerar o resumo dos lançamentos pendentes, investimentos, meta e planejamento."></textarea>
 
         <label for="piridonaCommands">Cole aqui os comandos em JSON</label>
         <textarea id="piridonaCommands" placeholder='{"version":1,"commands":[{"action":"add_record","type":"out","desc":"Mercado","value":150.00,"date":"2026-12-07","category":"Alimentação","status":"pending","card":"Santander"}]}'></textarea>
@@ -788,7 +851,7 @@
         <div id="piridonaPreview" style="margin-top:12px"></div>
         <p id="piridonaResult" class="muted" role="status" aria-live="polite"></p>
         <p class="muted">
-          A Piridona nunca recebe sua senha, sua sessão ou o cofre
+          A Quiridona nunca recebe sua senha, sua sessão ou o cofre
           criptografado. Os comandos só rodam dentro deste aplicativo,
           depois que você já abriu o cofre, e são salvos como qualquer
           lançamento feito na tela.
@@ -815,7 +878,7 @@
 
   </main>
 
-  <script src="./app.js?v=15.6"></script>
+  <script src="./app.js?v=15.7"></script>
 
 </body>
 </html>
