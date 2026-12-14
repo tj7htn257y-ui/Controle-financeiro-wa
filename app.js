@@ -1,7 +1,7 @@
 'use strict';
 
 /*
- * Meu Controle Financeiro — versão 15.6 (Resumo limpo: Contas por mês e Cartões em painéis próprios abertos pelos atalhos, com pesquisa de mês passado/futuro; visual clean verde da 15.5 e lógica igual à 15.4 — CDI BCB SGS 12, apuração sem composição dentro do período, IR regressivo, coerência capital/bruto/IR/líquido, ponte de comandos da Piridona, Contas por mês, parcelamento, contas fixas, previsto, vencimentos, separação por cartão de crédito, Resumo sem o card da meta de economia, Cartões com pesquisa de mês e cores dos lançamentos: pago em vermelho claro, recebido em azul claro)
+ * Meu Controle Financeiro — versão 15.7 (nome Quiridona, Glass Mode em todos os botões e destaque azul claro do botão selecionado; Resumo limpo: Contas por mês e Cartões em painéis próprios abertos pelos atalhos, com pesquisa de mês passado/futuro; visual clean verde da 15.5 e lógica igual à 15.4 — CDI BCB SGS 12, apuração sem composição dentro do período, IR regressivo, coerência capital/bruto/IR/líquido, ponte de comandos da Quiridona, Contas por mês, parcelamento, contas fixas, previsto, vencimentos, separação por cartão de crédito, Resumo sem o card da meta de economia, Cartões com pesquisa de mês e cores dos lançamentos: pago em vermelho claro, recebido em azul claro)
  * Supabase Auth + cofre criptografado + IndexedDB + sincronização Realtime.
  *
  * Compatibilidade do cofre:
@@ -1573,7 +1573,7 @@ async function importBackup(){
 }
 
 /* Distribuição e meta */
-/* Comandos da Piridona — gerenciar por voz/chat, versão 1 (14.9).
+/* Comandos da Quiridona — gerenciar por voz/chat, versão 1 (14.9).
  *
  * Por que não há API remota nem acesso direto da assistente ao cofre:
  * os dados ficam criptografados (AES-GCM, chave PBKDF2 da senha do
@@ -1740,7 +1740,7 @@ function buildPiridonaSummary(){
   const pendingOut=list.filter(i=>i.type==='out'&&i.status==='pending').reduce((s,i)=>s+i.value,0);
   const pending=[...records].filter(i=>i.status==='pending').sort((a,b)=>a.date.localeCompare(b.date)).slice(0,200);
   const lines=[];
-  lines.push(`RESUMO PARA A PIRIDONA — Meu Controle Financeiro — ${today()} — mês ${month}`);
+  lines.push(`RESUMO PARA A QUIRIDONA — Meu Controle Financeiro — ${today()} — mês ${month}`);
   lines.push(`Mês ${month}: recebido ${money(received)} · pago ${money(paid)} · saldo ${money(received-paid)} · a receber ${money(pendingIn)} · a pagar ${money(pendingOut)}`);
   lines.push(`Meta de economia: ${goalPercent}% · Renda planejada: ${money(Number(plan.income||0))}`);
   lines.push(`Pendentes (${pending.length}):`);
@@ -1771,7 +1771,7 @@ async function copyPiridonaSummary(){
     }else{
       throw new Error('Copie o texto da caixa abaixo manualmente.');
     }
-    piridonaShowResult('Resumo copiado. Cole no WhatsApp para a Piridona.');
+    piridonaShowResult('Resumo copiado. Cole no WhatsApp para a Quiridona.');
   }catch(e){piridonaShowResult(`Não foi possível copiar: ${e.message}`,true);}
 }
 function previewPiridonaCommands(){
