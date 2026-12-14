@@ -64,7 +64,7 @@ Exemplos conferidos, avaliação 06/12/2026:
 - Teste CDI, R$ 100,00, 120% do CDI, 01/10/2026: diária, bruto
   capitalizado R$ 102,65; mensal, R$ 102,64; anual, R$ 102,62.
 
-COMANDOS DA PIRIDONA — GERENCIAR POR VOZ (versão 14.9)
+COMANDOS DA QUIRIDONA — GERENCIAR POR VOZ (versão 14.9)
 -------------------------------------------------------
 
 Novo: o aplicativo pode ser gerenciado por conversa, sem dar à
@@ -73,13 +73,13 @@ a assistente não recebe a senha, a sessão do Supabase, o cofre
 criptografado ou a chave publicável, e não existe nenhuma forma de
 ela alterar os dados de fora do aplicativo.
 
-Como funciona (Ajustes → "Comandos da Piridona — gerenciar por voz"):
-1) Fale com a Piridona no WhatsApp, ela monta os comandos.
+Como funciona (Ajustes → "Comandos da Quiridona — gerenciar por voz"):
+1) Fale com a Quiridona no WhatsApp, ela monta os comandos.
 2) Cole aqui e confira a prévia.
 3) Aplique — só o app, com sua senha já aberta, altera os dados.
 
-Resumo para a Piridona:
-- O botão "Copiar resumo para a Piridona" gera um texto simples,
+Resumo para a Quiridona:
+- O botão "Copiar resumo para a Quiridona" gera um texto simples,
   só com os dados já desbloqueados: totais do mês, lançamentos
   pendentes (id, descrição, valor, data, tipo e situação),
   investimentos (nome, valor, taxa, forma de rendimento, periodicidade
@@ -159,7 +159,7 @@ O QUE MUDOU (versão 15.0)
 Base: os arquivos enviados pelo usuário (Controle-financeiro-wa-main),
 com a seção "Contas do mês" no Resumo (botões "Falta pagar" / "Pago",
 criados por ele) preservada exatamente como estava. A ponte "Comandos
-da Piridona" da versão 14.9 e os cálculos de investimento da versão
+da Quiridona" da versão 14.9 e os cálculos de investimento da versão
 14.8 (BCB SGS 12, apuração e coerência das quatro informações) foram
 mantidos sem alteração. O Service Worker do zip era v14.7 e foi
 atualizado para v15.0, com novo nome de cache.
@@ -199,7 +199,7 @@ Novidades:
 10. Lembrete de backup: a data do último backup exportado fica
     guardada neste aparelho; se passar de 30 dias (ou nunca tiver
     exportado), aparece um aviso no Resumo e em Ajustes.
-11. Comandos da Piridona: o comando add_record aceita os campos
+11. Comandos da Quiridona: o comando add_record aceita os campos
     opcionais groupId e recurring; o restante do esquema v1 não mudou.
 
 Visual (mesma identidade verde escura):
@@ -213,7 +213,7 @@ O QUE MUDOU (versão 15.1) — SEPARAÇÃO POR CARTÃO
 ---------------------------------------------------
 
 Base: a versão 15.0, com os botões "Contas do mês" do Resumo, a
-ponte "Comandos da Piridona" e os cálculos de investimento
+ponte "Comandos da Quiridona" e os cálculos de investimento
 (BCB SGS 12, apuração e coerência) mantidos sem alteração. O
 Service Worker foi atualizado para v15.1, com cache
 mcf-offline-v15-1.
@@ -245,11 +245,11 @@ para ver quanto foi gasto em cada cartão separadamente:
   o mesmo critério de "Contas do mês", então a soma dos cartões
   bate com "Falta pagar" e com "Pago". Exemplo: "Nubank - Danuzza,
   gastei tanto; Nubank - meu, gastei tanto".
-- Comandos da Piridona: o add_record aceita o campo opcional
+- Comandos da Quiridona: o add_record aceita o campo opcional
   "card", validado contra a lista acima (valor fora da lista
   rejeita o lote inteiro, como qualquer comando inválido).
   Comandos antigos, sem "card", continuam válidos e entram como
-  sem cartão. O resumo em texto copiado para a Piridona agora
+  sem cartão. O resumo em texto copiado para a Quiridona agora
   inclui o cartão de cada lançamento pendente. Exemplo:
   {"action":"add_record","type":"out","desc":"Mercado","value":150.00,"date":"2026-12-07","category":"Alimentação","status":"pending","card":"Santander"}
 - Backup: exportar e restaurar preserva o campo "card" (ele faz
@@ -281,7 +281,7 @@ O QUE MUDOU (versão 15.2) — RESUMO SEM META DE ECONOMIA
 ---------------------------------------------------------
 
 Base: a versão 15.1, com a separação por cartão de crédito, os
-botões "Contas do mês" do Resumo, a ponte "Comandos da Piridona"
+botões "Contas do mês" do Resumo, a ponte "Comandos da Quiridona"
 e os cálculos de investimento (BCB SGS 12, apuração e coerência)
 mantidos sem alteração. O Service Worker foi atualizado para
 v15.2, com cache mcf-offline-v15-2.
@@ -321,7 +321,7 @@ O QUE MUDOU (versão 15.3) — CARTÕES POR MÊS NO RESUMO
 
 Base: a versão 15.2 (que já inclui a separação por cartão da
 15.1 e o Resumo sem o card da meta de economia), com os botões
-"Contas do mês" do Resumo, a ponte "Comandos da Piridona" e os
+"Contas do mês" do Resumo, a ponte "Comandos da Quiridona" e os
 cálculos de investimento (BCB SGS 12, apuração e coerência)
 mantidos sem alteração. O Service Worker foi atualizado para
 v15.3, com cache mcf-offline-v15-3.
@@ -376,7 +376,7 @@ O QUE MUDOU (versão 15.4) — CORES DE PAGO E RECEBIDO
 Base: a versão 15.3 (que já inclui a separação por cartão da
 15.1, o Resumo sem o card da meta de economia da 15.2 e os
 Cartões do mês com pesquisa de mês da 15.3), com os botões
-"Contas do mês" do Resumo, a ponte "Comandos da Piridona" e os
+"Contas do mês" do Resumo, a ponte "Comandos da Quiridona" e os
 cálculos de investimento (BCB SGS 12, apuração e coerência)
 mantidos sem alteração. O Service Worker foi atualizado para
 v15.4, com cache mcf-offline-v15-4.
@@ -444,9 +444,9 @@ app.js é carregado como app.js?v=15.5.
   arredondados e sombra leve em todas as abas (Resumo, Gastos,
   Lançar, Investir, Planejar, Ajustes e login).
 - Grade de Atalhos no Resumo (Lançar, Gastos, Cartões,
-  Investir, Planejar, Contas do mês, Ajustes e Piridona),
+  Investir, Planejar, Contas do mês, Ajustes e Quiridona),
   usando a navegação existente; Cartões, Contas do mês e
-  Piridona rolam até o card correspondente.
+  Quiridona rolam até o card correspondente.
 - Navegação inferior fixa branca, com ícone e nome de cada
   aba; a aba ativa fica em verde.
 - Campos claros arredondados, botões verdes em pílula quando
@@ -461,7 +461,7 @@ app.js é carregado como app.js?v=15.5.
   Supabase, sincronização, dados salvos, IDs de elementos,
   separação por cartão, Cartões do mês com pesquisa de mês,
   Gastos sem filtro de cartão mas com o cartão em cada gasto,
-  Contas do mês, Comandos da Piridona e meta de economia fora
+  Contas do mês, Comandos da Quiridona e meta de economia fora
   do Resumo seguem iguais, sem migração — o cofre atual abre
   igual. No app.js só o comentário de versão mudou.
 
@@ -516,7 +516,7 @@ como app.js?v=15.6.
   Supabase, sincronização, dados salvos, separação por cartão,
   Gastos sem filtro de cartão mas com o cartão em cada gasto,
   pago em vermelho claro, recebido em azul claro, Comandos da
-  Piridona, olho de ocultar saldo e meta de economia fora do
+  Quiridona, olho de ocultar saldo e meta de economia fora do
   Resumo seguem iguais, sem migração.
 
 PUBLICAR A VERSÃO 15.6
@@ -537,6 +537,58 @@ PUBLICAR A VERSÃO 15.6
    a mesma senha de sempre e confira: Resumo limpo, atalho
    Contas por mês abrindo o painel com pesquisa de mês e
    atalho Cartões abrindo os totais por cartão.
+
+O QUE MUDOU (versão 15.7) — QUIRIDONA, GLASS MODE E DESTAQUE
+----------------------------------------------------------------
+
+Base: a versão 15.6 (Resumo limpo, painéis Contas por mês e
+Cartões). Mudança só de visual e de nome visível. O Service
+Worker foi atualizado para v15.7, com cache mcf-offline-v15-7,
+e o app.js é carregado como app.js?v=15.7.
+
+- Nome: onde estava "Piridona" na tela, agora está
+  "Quiridona" (com Q-U-I): atalho com microfone nos Atalhos
+  do Resumo, seção "Comandos da Quiridona" em Ajustes, botão
+  "Copiar resumo para a Quiridona" e o cabeçalho do resumo
+  copiado. Identificadores internos do código (IDs de
+  elementos e nomes de funções) foram mantidos de propósito,
+  para não quebrar nada; eles não aparecem na tela.
+- Glass Mode em todos os botões: fundo translúcido com blur,
+  borda clara suave e sombra leve — atalhos, botões de ação,
+  Falta pagar/Pago, voltar, Sincronizar/Sair, olho de ocultar
+  saldo, botões de formulário e barra inferior. O texto
+  continua bem legível sobre o fundo claro e sobre o topo
+  verde.
+- Destaque do selecionado em azul claro: só o botão ativo
+  (aba atual da barra inferior, Falta pagar ou Pago ativo,
+  atalho da tela aberta) fica em azul claro bem visível; os
+  demais ficam sem fundo/apagados. Corrigido o problema de
+  os itens do menu inferior parecerem todos selecionados ao
+  mesmo tempo.
+- Nada de lógica mudou: investimentos (BCB SGS 12, apuração
+  e coerência das quatro figuras), criptografia, Supabase,
+  sincronização, dados salvos, separação por cartão, painéis
+  Contas por mês e Cartões, pago em vermelho claro, recebido
+  em azul claro e olho de ocultar saldo seguem iguais, sem
+  migração.
+
+PUBLICAR A VERSÃO 15.7
+------------------------
+
+1. (Recomendado) Antes de publicar, exporte um backup em
+   Ajustes → Segurança e backup e guarde o arquivo.
+2. No repositório do GitHub Pages, substitua os arquivos da
+   raiz pelos do zip da v15.7: index.html, app.js, sw.js,
+   manifest.json, icon-192.png e icon-512.png. No mínimo,
+   index.html + app.js + sw.js precisam ser substituídos
+   juntos.
+3. Não apague os dados do Safari nem os dados do site: o
+   cofre local e a conta continuam os mesmos.
+4. Abra o aplicativo online uma vez para ele baixar a versão
+   nova (cache mcf-offline-v15-7), feche e abra de novo.
+   Entre com a mesma conta e confira: atalho "Quiridona" nos
+   Atalhos, botões em vidro (glass) e só a aba atual da barra
+   inferior destacada em azul claro.
 
 BASE DE CÁLCULO — BCB SGS 12 E APURAÇÃO
 ----------------------------------------
