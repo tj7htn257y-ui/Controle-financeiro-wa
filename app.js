@@ -1,7 +1,7 @@
 'use strict';
 
 /*
- * Meu Controle Financeiro — versão 15.7 (nome Quiridona, Glass Mode em todos os botões e destaque azul claro do botão selecionado; Resumo limpo: Contas por mês e Cartões em painéis próprios abertos pelos atalhos, com pesquisa de mês passado/futuro; visual clean verde da 15.5 e lógica igual à 15.4 — CDI BCB SGS 12, apuração sem composição dentro do período, IR regressivo, coerência capital/bruto/IR/líquido, ponte de comandos da Quiridona, Contas por mês, parcelamento, contas fixas, previsto, vencimentos, separação por cartão de crédito, Resumo sem o card da meta de economia, Cartões com pesquisa de mês e cores dos lançamentos: pago em vermelho claro, recebido em azul claro)
+ * Meu Controle Financeiro — versão 15.8 (aba Gastos: Gasto previsto e Recebimento previsto do mês selecionado, sem as lacunas Recebido/Pago do topo nessa aba, pesquisa de mês centralizada; demais abas e cálculos iguais à 15.7 — nome Quiridona, Glass Mode em todos os botões e destaque azul claro do botão selecionado; Resumo limpo: Contas por mês e Cartões em painéis próprios abertos pelos atalhos, com pesquisa de mês passado/futuro; visual clean verde da 15.5 e lógica igual à 15.4 — CDI BCB SGS 12, apuração sem composição dentro do período, IR regressivo, coerência capital/bruto/IR/líquido, ponte de comandos da Quiridona, Contas por mês, parcelamento, contas fixas, previsto, vencimentos, separação por cartão de crédito, Resumo sem o card da meta de economia, Cartões com pesquisa de mês e cores dos lançamentos: pago em vermelho claro, recebido em azul claro)
  * Supabase Auth + cofre criptografado + IndexedDB + sincronização Realtime.
  *
  * Compatibilidade do cofre:
@@ -764,6 +764,9 @@ function showTab(tab){
   const allowed=['home','planning','expenses','add','investments','settings','contasMes','cartoes'];
   if(!allowed.includes(tab))return;
   allowed.forEach(n=>$(n)?.classList.toggle('hidden',n!==tab));
+  /* v15.8: somente na aba Gastos as lacunas Recebido/Pago do
+     topo somem; nas outras abas o topo fica como estava. */
+  $('heroHeader')?.classList.toggle('expenses-mode',tab==='expenses');
   const navTab=(tab==='contasMes'||tab==='cartoes')?'home':tab;
   document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab||(b.closest&&b.closest('nav')&&b.dataset.tab===navTab)));
   if(tab==='contasMes')renderHomePayments();
@@ -934,7 +937,18 @@ function renderExpenses(){
   const toPay=filtered.filter(i=>i.type==='out'&&i.status==='pending').reduce((s,i)=>s+i.value,0);
   const toReceive=filtered.filter(i=>i.type==='in'&&i.status==='pending').reduce((s,i)=>s+i.value,0);
   const paidFiltered=filtered.filter(i=>i.type==='out'&&i.status==='paid').reduce((s,i)=>s+i.value,0);
-  if($('expenseTotals'))$('expenseTotals').textContent=`${filtered.length} lançamento${filtered.length===1?'':'s'} · A pagar: ${money(toPay)} · Pago: ${money(paidFiltered)} · A receber: ${money(toReceive)}`;
+  const receivedFiltered=filtered.filter(i=>i.type==='in'&&i.status==='received').reduce((s,i)=>s+i.value,0);
+  /* v15.8: totais previstos do mês selecionado na aba Gastos,
+     somando tudo que já está registrado naquele mês (pela data
+     do lançamento, igual à lista): gasto previsto = pago + a
+     pagar; recebimento previsto = recebido + a receber. Não
+     dependem da pesquisa por texto/categoria/situação. */
+  const monthItems=records.filter(i=>i.date.slice(0,7)===selected);
+  const gastoPrevisto=monthItems.filter(i=>i.type==='out').reduce((sum,i)=>sum+i.value,0);
+  const recebimentoPrevisto=monthItems.filter(i=>i.type==='in').reduce((sum,i)=>sum+i.value,0);
+  if($('expensePrevistoOut'))$('expensePrevistoOut').textContent=money(gastoPrevisto);
+  if($('expensePrevistoIn'))$('expensePrevistoIn').textContent=money(recebimentoPrevisto);
+  if($('expenseTotals'))$('expenseTotals').textContent=`${filtered.length} lançamento${filtered.length===1?'':'s'} · A pagar: ${money(toPay)} · Pago: ${money(paidFiltered)} · A receber: ${money(toReceive)} · Recebido: ${money(receivedFiltered)}`;
   $('expenseList').innerHTML=filtered.length?filtered.map(i=>recordHTML(i,true)).join(''):'<p class="muted">Nenhuma conta encontrada neste mês.</p>';
   ensureRecurringForMonth(selected);
   renderRecurringList();
