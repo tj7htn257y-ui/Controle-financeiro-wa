@@ -15,9 +15,11 @@
   <title>Meu Controle Financeiro</title>
 
   <style>
-    /* v15.8: aba Gastos com Gasto previsto e Recebimento
+    /* v15.9: correção visual da centralização da pesquisa de
+       mês na aba Gastos no iPhone/Safari (input type=month).
+       Base v15.8: aba Gastos com Gasto previsto e Recebimento
        previsto do mês selecionado (sem as lacunas Recebido/Pago
-       do topo nessa aba) e pesquisa de mês centralizada.
+       do topo nessa aba).
        Base v15.7: Glass Mode em todos os botões (fundo translúcido,
        blur, borda clara suave e sombra leve) e destaque azul
        claro só no botão selecionado/ativo. Base: visual clean
@@ -343,14 +345,35 @@
        Recebido/Pago somem nessa aba; os totais previstos do
        mês selecionado ficam dentro da aba. */
     header.expenses-mode .stats { display:none; }
-    #expenses .expense-month-search { text-align:center; }
-    #expenses .expense-month-search label { text-align:center; }
-    #expenses #expenseMonth {
-      display:block; max-width:340px; margin:0 auto;
-      text-align:center; text-align-last:center;
+    /* v15.9: o input type=month do iOS Safari tem largura e
+       alinhamento internos próprios e pode passar da largura do
+       cartão, parecendo torto. Container em flex centralizado,
+       largura controlada com min-width:0 e aparência nativa
+       desligada só neste campo; tocar continua abrindo o
+       seletor de mês normalmente. */
+    #expenses .expense-month-search {
+      display:flex; flex-direction:column; align-items:center;
+      width:100%; text-align:center;
     }
-    #expenses #expenseMonth::-webkit-datetime-edit { text-align:center; }
-    #expenses #expenseMonth::-webkit-date-and-time-value { text-align:center; }
+    #expenses .expense-month-search label {
+      width:100%; text-align:center;
+    }
+    #expenses #expenseMonth {
+      display:block; width:min(320px,100%); max-width:100%;
+      min-width:0; margin:0 auto; padding-left:12px; padding-right:12px;
+      text-align:center; text-align-last:center;
+      -webkit-appearance:none; appearance:none;
+    }
+    #expenses #expenseMonth::-webkit-datetime-edit {
+      display:flex; justify-content:center; align-items:center;
+      width:100%; padding:0; text-align:center;
+    }
+    #expenses #expenseMonth::-webkit-datetime-edit-fields-wrapper {
+      display:flex; justify-content:center; width:100%;
+    }
+    #expenses #expenseMonth::-webkit-date-and-time-value {
+      margin:0 auto; text-align:center;
+    }
     #expenses .expense-previsto-stats { margin:14px 0 4px; }
     #expenses .expense-previsto-stats .stat strong { font-size:19px; overflow-wrap:anywhere; }
 
@@ -909,7 +932,7 @@
 
   </main>
 
-  <script src="./app.js?v=15.8"></script>
+  <script src="./app.js?v=15.9"></script>
 
 </body>
 </html>
