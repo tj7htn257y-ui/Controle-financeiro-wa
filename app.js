@@ -1,7 +1,7 @@
 'use strict';
 
 /*
- * Meu Controle Financeiro — versão 15.10 (prontidão Play Store: exclusão de conta em Ajustes com confirmação por senha + digitar EXCLUIR, links de privacidade/exclusão; cálculos e demais telas iguais à 15.9 — correção visual da centralização da pesquisa de mês na aba Gastos no iPhone/Safari; base 15.8: aba Gastos com Gasto previsto e Recebimento previsto do mês selecionado, sem as lacunas Recebido/Pago do topo nessa aba; demais abas e cálculos iguais à 15.7 — nome da assistente genérico com preferência local opcional, Glass Mode em todos os botões e destaque azul claro do botão selecionado; Resumo limpo: Contas por mês e Cartões em painéis próprios abertos pelos atalhos, com pesquisa de mês passado/futuro; visual clean verde da 15.5 e lógica igual à 15.4 — CDI BCB SGS 12, apuração sem composição dentro do período, IR regressivo, coerência capital/bruto/IR/líquido, ponte de comandos por voz, Contas por mês, parcelamento, contas fixas, previsto, vencimentos, separação por cartão de crédito, Resumo sem o card da meta de economia, Cartões com pesquisa de mês e cores dos lançamentos: pago em vermelho claro, recebido em azul claro)
+ * Meu Controle Financeiro — versão 15.11 (cartões genéricos/personalizados: nenhum nome de cartão pessoal fixo no código; seletor e totais derivam dos cartões já presentes nos lançamentos da conta + opções genéricas + nome digitado pelo usuário, sem migração e sem renomear dados existentes; demais telas e cálculos iguais à 15.10 — prontidão Play Store: exclusão de conta em Ajustes com confirmação por senha + digitar EXCLUIR, links de privacidade/exclusão; cálculos e demais telas iguais à 15.9 — correção visual da centralização da pesquisa de mês na aba Gastos no iPhone/Safari; base 15.8: aba Gastos com Gasto previsto e Recebimento previsto do mês selecionado, sem as lacunas Recebido/Pago do topo nessa aba; demais abas e cálculos iguais à 15.7 — nome da assistente genérico com preferência local opcional, Glass Mode em todos os botões e destaque azul claro do botão selecionado; Resumo limpo: Contas por mês e Cartões em painéis próprios abertos pelos atalhos, com pesquisa de mês passado/futuro; visual clean verde da 15.5 e lógica igual à 15.4 — CDI BCB SGS 12, apuração sem composição dentro do período, IR regressivo, coerência capital/bruto/IR/líquido, ponte de comandos por voz, Contas por mês, parcelamento, contas fixas, previsto, vencimentos, separação por cartão de crédito, Resumo sem o card da meta de economia, Cartões com pesquisa de mês e cores dos lançamentos: pago em vermelho claro, recebido em azul claro)
  * Supabase Auth + cofre criptografado + IndexedDB + sincronização Realtime.
  *
  * Compatibilidade do cofre:
@@ -30,10 +30,63 @@ const CATEGORIES = [
 
 /* v15.1: separação por cartão de crédito. '' = sem cartão
    (débito, Pix ou dinheiro). Registros antigos, sem o campo card,
-   são normalizados para '' — o cofre atual continua compatível. */
-const CARDS = ['','Nubank - Danuzza','Santander','Nubank - meu'];
+   são normalizados para '' — o cofre atual continua compatível.
+   v15.11: nenhum nome de cartão pessoal fixo no código (versão
+   pública genérica). O nome do cartão é texto livre de até 60
+   caracteres guardado no próprio lançamento; as opções do seletor
+   e os totais por cartão derivam dos cartões já presentes nos
+   lançamentos da conta, mais as opções genéricas abaixo e a opção
+   de digitar um nome novo. Assim, contas existentes mantêm seus
+   cartões exatamente como estão (sem migração nem renomeação) e
+   contas novas só veem opções genéricas. Não há preferência de
+   cartões separada no cofre: derivar dos lançamentos evita risco
+   de sincronização/mesclagem e de versões antigas apagarem a
+   preferência ao salvar. */
+const GENERIC_CARDS = ['Cartão 1','Cartão 2'];
+const CUSTOM_CARD_VALUE = '__custom_card__';
+const MAX_CARD_NAME = 60;
 function cardLabel(card){return card?card:'Sem cartão';}
-function normalizeCard(card){return CARDS.includes(card)?card:'';}
+function cleanCardName(card){
+  if(typeof card!=='string')return '';
+  const name=card.replace(/\s+/g,' ').trim().slice(0,MAX_CARD_NAME);
+  return name===CUSTOM_CARD_VALUE?'':name;
+}
+function normalizeCard(card){return cleanCardName(card);}
+/* Cartões conhecidos da conta: os já usados nos lançamentos (na
+   ordem em que aparecem) + genéricos ainda não usados. */
+function knownCards(){
+  const seen=new Set(),list=[];
+  const add=card=>{const name=cleanCardName(card);if(name&&!seen.has(name)){seen.add(name);list.push(name);}};
+  records.forEach(item=>add(item.card));
+  GENERIC_CARDS.forEach(add);
+  return list;
+}
+/* Reconstrói as opções do seletor de cartão preservando a seleção
+   atual (ou a informada) e o campo de nome digitado. */
+function renderCardOptions(selected){
+  const select=$('recordCard');if(!select)return;
+  const current=selected===undefined?select.value:selected;
+  const cards=knownCards();
+  const currentName=cleanCardName(current);
+  if(currentName&&!cards.includes(currentName))cards.push(currentName);
+  select.innerHTML='';
+  const addOption=(value,label)=>{const opt=document.createElement('option');opt.value=value;opt.textContent=label;select.appendChild(opt);};
+  addOption('','Sem cartão (débito, Pix ou dinheiro)');
+  cards.forEach(card=>addOption(card,card));
+  addOption(CUSTOM_CARD_VALUE,'Outro cartão (digitar o nome)…');
+  select.value=current===CUSTOM_CARD_VALUE?CUSTOM_CARD_VALUE:currentName;
+  syncCustomCardField();
+}
+function syncCustomCardField(){
+  const wrap=$('customCardWrap');if(!wrap)return;
+  wrap.classList.toggle('hidden',$('recordCard')?.value!==CUSTOM_CARD_VALUE);
+}
+/* Cartão escolhido no formulário: opção da lista ou nome digitado. */
+function selectedCardFromForm(){
+  const value=$('recordCard')?.value||'';
+  if(value===CUSTOM_CARD_VALUE)return cleanCardName($('recordCardCustom')?.value||'');
+  return cleanCardName(value);
+}
 
 const DEFAULT_PERCENTAGES = {
   'Moradia':30,'Alimentação':15,'Transporte':10,'Saúde':5,
@@ -823,7 +876,9 @@ function monthLabelBR(month){
 }
 function cardTotalsForMonth(month){
   const expenses=records.filter(i=>i.type==='out'&&i.date.slice(0,7)===month);
-  return CARDS.map(card=>{
+  /* v15.11: uma linha para "Sem cartão" + cada cartão conhecido da
+     conta (dos lançamentos + genéricos), sem nomes fixos no código. */
+  return ['',...knownCards()].map(card=>{
     const items=expenses.filter(i=>normalizeCard(i.card)===card);
     return {
       card,
@@ -896,6 +951,7 @@ function render(){
   if($('goalRing'))$('goalRing').style.setProperty('--p',`${goalPct}%`);
   if($('goalRingText'))$('goalRingText').textContent=`${Math.round(goalPct)}%`;
   if($('goalPercent'))$('goalPercent').value=goalPercent;
+  renderCardOptions();
   renderHomePayments();
   renderDueSoon();
   renderBackupReminder();
@@ -977,7 +1033,8 @@ function resetEntryForm(){
   if($('date'))$('date').value=today();
   if($('type'))$('type').value='out';
   if($('category'))$('category').value='Moradia';
-  if($('recordCard'))$('recordCard').value='';
+  if($('recordCardCustom'))$('recordCardCustom').value='';
+  renderCardOptions('');
   if($('recordStatus'))$('recordStatus').value='pending';
   if($('installments'))$('installments').value='1';
   if($('recurringCheckbox'))$('recurringCheckbox').checked=false;
@@ -988,7 +1045,8 @@ function editRecord(id){
   $('entryTitle').textContent='Editar lançamento';$('saveBtn').textContent='Salvar alterações';
   $('desc').value=item.desc;$('value').value=item.value;$('date').value=item.date;
   $('type').value=item.type;$('category').value=item.category;$('recordStatus').value=item.status;
-  if($('recordCard'))$('recordCard').value=normalizeCard(item.card);
+  if($('recordCardCustom'))$('recordCardCustom').value='';
+  renderCardOptions(normalizeCard(item.card));
   if($('installments'))$('installments').value='1';
   if($('recurringCheckbox'))$('recurringCheckbox').checked=item.recurring===true;
   showTab('add');
@@ -1004,7 +1062,8 @@ async function saveRecord(){
   const installments=editingId?1:(Number.isInteger(installmentsRaw)&&installmentsRaw>=1&&installmentsRaw<=60?installmentsRaw:1);
   const recurring=Boolean($('recurringCheckbox')?.checked);
   const category=$('category').value||'Outros';
-  const card=normalizeCard($('recordCard')?.value||'');
+  const card=selectedCardFromForm();
+  if($('recordCard')?.value===CUSTOM_CARD_VALUE&&!card)return alert('Digite o nome do cartão (até 60 caracteres) ou escolha uma opção da lista.');
   const old=records,existing=editingId?records.find(i=>i.id===editingId):null;
   if(existing){
     const settledAt=status==='pending'?null:(existing.status!=='pending'&&validDate(existing.settledAt)?existing.settledAt:today());
@@ -1721,8 +1780,12 @@ function validatePiridonaCommands(parsed){
       if(!validDate(cmd.date))throw new Error(`${label}: date inválida. Use AAAA-MM-DD.`);
       piridonaCheckStatus(type,status);
       const category=typeof cmd.category==='string'&&cmd.category.trim()?cmd.category.trim().slice(0,100):'Outros';
-      const card=cmd.card===undefined||cmd.card===null?'':(typeof cmd.card==='string'?cmd.card.trim():null);
-      if(card===null||!CARDS.includes(card))throw new Error(`${label}: card inválido. Use "", "Nubank - Danuzza", "Santander" ou "Nubank - meu".`);
+      /* v15.11: card é o nome do cartão como texto livre (até 60
+         caracteres) — aceita os cartões já usados na conta e nomes
+         personalizados novos; "" = sem cartão. */
+      const cardRaw=cmd.card===undefined||cmd.card===null?'':(typeof cmd.card==='string'?cmd.card.replace(/\s+/g,' ').trim():null);
+      if(cardRaw===null||cardRaw.length>MAX_CARD_NAME||cardRaw===CUSTOM_CARD_VALUE)throw new Error(`${label}: card inválido. Use "" (sem cartão) ou o nome do cartão com até 60 caracteres (ex.: "Cartão principal").`);
+      const card=cardRaw;
       const id=randomId();
       if(recordIds.has(id))throw new Error(`${label}: id gerado repetido. Tente novamente.`);
       recordIds.add(id);
@@ -2046,6 +2109,7 @@ function bindEvents(){
   $('investmentReportMonth')?.addEventListener('change',renderInvestmentReports);
   $('investmentCdiRetry')?.addEventListener('click',retryInvestmentCDI);
   $('cancelEditBtn')?.addEventListener('click',()=>{resetEntryForm();showTab('expenses');});
+  $('recordCard')?.addEventListener('change',syncCustomCardField);
   $('type')?.addEventListener('change',()=>{if($('type').value==='in')$('category').value='Salário';else if($('category').value==='Salário')$('category').value='Moradia';});
   document.querySelectorAll('[data-tab]').forEach(b=>b.addEventListener('click',()=>showTab(b.dataset.tab)));
   $('planningList')?.addEventListener('input',handlePlanInput);

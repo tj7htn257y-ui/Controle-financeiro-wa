@@ -15,7 +15,10 @@
   <title>Meu Controle Financeiro</title>
 
   <style>
-    /* v15.10: prontidão Play Store — exclusão de conta em Ajustes, links de privacidade/exclusão; sem mudar cálculos nem telas existentes.
+    /* v15.11: cartões genéricos/personalizados — seletor sem nomes
+       pessoais fixos; opções derivam dos lançamentos da conta, com
+       campo para digitar o nome do próprio cartão.
+       v15.10: prontidão Play Store — exclusão de conta em Ajustes, links de privacidade/exclusão; sem mudar cálculos nem telas existentes.
        v15.9: correção visual da centralização da pesquisa de
        mês na aba Gastos no iPhone/Safari (input type=month).
        Base v15.8: aba Gastos com Gasto previsto e Recebimento
@@ -713,10 +716,15 @@
         <label for="recordCard">Cartão</label>
         <select id="recordCard">
           <option value="">Sem cartão (débito, Pix ou dinheiro)</option>
-          <option value="Nubank - Danuzza">Nubank - Danuzza</option>
-          <option value="Santander">Santander</option>
-          <option value="Nubank - meu">Nubank - meu</option>
+          <option value="Cartão 1">Cartão 1</option>
+          <option value="Cartão 2">Cartão 2</option>
+          <option value="__custom_card__">Outro cartão (digitar o nome)…</option>
         </select>
+        <div id="customCardWrap" class="hidden">
+          <label for="recordCardCustom">Nome do cartão</label>
+          <input id="recordCardCustom" type="text" maxlength="60" placeholder="Ex.: Cartão principal" autocomplete="off">
+          <p class="muted" style="margin:6px 0 0">O nome fica salvo neste lançamento e passa a aparecer na lista de cartões e nos totais por cartão.</p>
+        </div>
 
         <p class="muted" style="margin-top:14px">Lançamentos frequentes — toque para preencher:</p>
         <div class="quick-row" id="quickRow">
@@ -903,7 +911,7 @@
         <textarea id="piridonaSummary" readonly placeholder="Toque em &quot;Copiar resumo para o assistente&quot; para gerar o resumo dos lançamentos pendentes, investimentos, meta e planejamento."></textarea>
 
         <label for="piridonaCommands">Cole aqui os comandos em JSON</label>
-        <textarea id="piridonaCommands" placeholder='{"version":1,"commands":[{"action":"add_record","type":"out","desc":"Mercado","value":150.00,"date":"2026-12-07","category":"Alimentação","status":"pending","card":"Santander"}]}'></textarea>
+        <textarea id="piridonaCommands" placeholder='{"version":1,"commands":[{"action":"add_record","type":"out","desc":"Mercado","value":150.00,"date":"2026-12-07","category":"Alimentação","status":"pending","card":"Cartão principal"}]}'></textarea>
 
         <label for="piridonaFile">Ou escolha um arquivo .json com os comandos</label>
         <input id="piridonaFile" type="file" accept=".json,application/json">
@@ -974,7 +982,7 @@
 
   </main>
 
-  <script src="./app.js?v=15.10"></script>
+  <script src="./app.js?v=15.11"></script>
 
 </body>
 </html>
