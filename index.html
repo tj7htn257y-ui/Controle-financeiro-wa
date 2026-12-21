@@ -15,7 +15,8 @@
   <title>Meu Controle Financeiro</title>
 
   <style>
-    /* v15.9: correção visual da centralização da pesquisa de
+    /* v15.10: prontidão Play Store — exclusão de conta em Ajustes, links de privacidade/exclusão; sem mudar cálculos nem telas existentes.
+       v15.9: correção visual da centralização da pesquisa de
        mês na aba Gastos no iPhone/Safari (input type=month).
        Base v15.8: aba Gastos com Gasto previsto e Recebimento
        previsto do mês selecionado (sem as lacunas Recebido/Pago
@@ -24,7 +25,7 @@
        blur, borda clara suave e sombra leve) e destaque azul
        claro só no botão selecionado/ativo. Base: visual clean
        verde da v15.5 e Resumo limpo da v15.6 (painéis Contas
-       por mês e Cartões). Nome no app: Quiridona. */
+       por mês e Cartões). Nome da assistente: genérico por padrão; preferência local opcional em Ajustes. */
     :root {
       --bg:#f2f4f3;
       --panel:#ffffff;
@@ -422,6 +423,10 @@
     </button>
 
     <p id="lockMsg" class="muted" role="status" aria-live="polite"></p>
+    <p class="muted" style="text-align:center">
+      <a href="./privacidade.html">Política de privacidade</a> ·
+      <a href="./excluir-conta.html">Excluir minha conta</a>
+    </p>
   </section>
 
   <main id="app" class="hidden">
@@ -494,7 +499,7 @@
           <button type="button" class="shortcut" data-tab="contasMes"><span class="ico">📅</span>Contas por mês</button>
           <button type="button" class="shortcut" data-tab="settings"><span class="ico">⚙️</span>Ajustes</button>
           <button type="button" class="shortcut" data-tab="settings"
-            onclick="setTimeout(()=>document.getElementById('piridonaCard').scrollIntoView({behavior:'smooth'}),60)"><span class="ico">🎙️</span>Quiridona</button>
+            onclick="setTimeout(()=>document.getElementById('piridonaCard').scrollIntoView({behavior:'smooth'}),60)"><span class="ico">🎙️</span><span id="assistantShortcutLabel">Assistente</span></button>
         </div>
       </div>
 
@@ -880,16 +885,22 @@
       </div>
 
 <div class="card" id="piridonaCard">
-        <h2>Comandos da Quiridona — gerenciar por voz</h2>
-        <p class="muted section-note">
-          1) Fale com a Quiridona no WhatsApp, ela monta os comandos.
+        <h2 id="assistantCardTitle">Comandos por voz — gerenciar por assistente</h2>
+        <p class="muted section-note" id="assistantCardNote">
+          1) Fale com seu assistente no WhatsApp, ele monta os comandos.
           2) Cole aqui e confira a prévia.
           3) Aplique — só o app, com sua senha já aberta, altera os dados.
         </p>
 
-        <button id="piridonaCopyBtn" type="button">Copiar resumo para a Quiridona</button>
+        <label for="assistantNameInput">Nome da assistente (opcional, só neste aparelho)</label>
+        <input id="assistantNameInput" type="text" autocomplete="off" maxlength="30"
+          placeholder="Ex.: deixe vazio para usar só “assistente”">
+        <button id="assistantNameSaveBtn" class="secondary" type="button" style="margin-top:8px">Salvar nome neste aparelho</button>
+        <p id="assistantNameMsg" class="muted" role="status" aria-live="polite"></p>
+
+        <button id="piridonaCopyBtn" type="button">Copiar resumo para o assistente</button>
         <label for="piridonaSummary">Resumo dos dados atuais (só texto, sem senha)</label>
-        <textarea id="piridonaSummary" readonly placeholder="Toque em &quot;Copiar resumo para a Quiridona&quot; para gerar o resumo dos lançamentos pendentes, investimentos, meta e planejamento."></textarea>
+        <textarea id="piridonaSummary" readonly placeholder="Toque em &quot;Copiar resumo para o assistente&quot; para gerar o resumo dos lançamentos pendentes, investimentos, meta e planejamento."></textarea>
 
         <label for="piridonaCommands">Cole aqui os comandos em JSON</label>
         <textarea id="piridonaCommands" placeholder='{"version":1,"commands":[{"action":"add_record","type":"out","desc":"Mercado","value":150.00,"date":"2026-12-07","category":"Alimentação","status":"pending","card":"Santander"}]}'></textarea>
@@ -904,12 +915,43 @@
 
         <div id="piridonaPreview" style="margin-top:12px"></div>
         <p id="piridonaResult" class="muted" role="status" aria-live="polite"></p>
-        <p class="muted">
-          A Quiridona nunca recebe sua senha, sua sessão ou o cofre
+        <p class="muted" id="assistantPrivacyNote">
+          Seu assistente nunca recebe sua senha, sua sessão ou o cofre
           criptografado. Os comandos só rodam dentro deste aplicativo,
           depois que você já abriu o cofre, e são salvos como qualquer
           lançamento feito na tela.
         </p>
+      </div>
+
+      <div class="card">
+        <h2>Privacidade</h2>
+        <p class="muted">
+          Seus lançamentos ficam criptografados e separados por conta.
+          O aplicativo não acessa suas contas bancárias.
+        </p>
+        <p class="muted">
+          <a href="./privacidade.html">Política de privacidade</a> ·
+          <a href="./excluir-conta.html">Como excluir minha conta</a>
+        </p>
+      </div>
+
+      <div class="card">
+        <h2>Excluir minha conta</h2>
+        <p class="muted">
+          Exclui sua conta e apaga de verdade seus dados da nuvem
+          e deste aparelho. Isso não tem volta: exporte um backup antes
+          se quiser guardar alguma coisa.
+        </p>
+        <label for="deleteAccountPass">Sua senha</label>
+        <input id="deleteAccountPass" type="password" autocomplete="current-password"
+          placeholder="Digite sua senha para confirmar">
+        <label for="deleteAccountConfirm">Digite EXCLUIR para confirmar</label>
+        <input id="deleteAccountConfirm" type="text" autocomplete="off"
+          placeholder="EXCLUIR">
+        <button class="danger" id="deleteAccountBtn" type="button" style="margin-top:12px">
+          Excluir minha conta e meus dados
+        </button>
+        <p id="deleteAccountMsg" class="muted" role="status" aria-live="polite"></p>
       </div>
 
       <div class="card">
@@ -927,12 +969,12 @@
     </section>
 
     <footer>
-      Meu Controle Financeiro · Uso pessoal · Dados locais criptografados
+      Meu Controle Financeiro · Dados criptografados · <a href="./privacidade.html">Privacidade</a> · <a href="./excluir-conta.html">Excluir conta</a>
     </footer>
 
   </main>
 
-  <script src="./app.js?v=15.9"></script>
+  <script src="./app.js?v=15.10"></script>
 
 </body>
 </html>

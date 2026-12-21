@@ -1,7 +1,7 @@
 'use strict';
 
 /*
- * Meu Controle Financeiro — versão 15.9 (correção visual da centralização da pesquisa de mês na aba Gastos no iPhone/Safari; base 15.8: aba Gastos com Gasto previsto e Recebimento previsto do mês selecionado, sem as lacunas Recebido/Pago do topo nessa aba; demais abas e cálculos iguais à 15.7 — nome Quiridona, Glass Mode em todos os botões e destaque azul claro do botão selecionado; Resumo limpo: Contas por mês e Cartões em painéis próprios abertos pelos atalhos, com pesquisa de mês passado/futuro; visual clean verde da 15.5 e lógica igual à 15.4 — CDI BCB SGS 12, apuração sem composição dentro do período, IR regressivo, coerência capital/bruto/IR/líquido, ponte de comandos da Quiridona, Contas por mês, parcelamento, contas fixas, previsto, vencimentos, separação por cartão de crédito, Resumo sem o card da meta de economia, Cartões com pesquisa de mês e cores dos lançamentos: pago em vermelho claro, recebido em azul claro)
+ * Meu Controle Financeiro — versão 15.10 (prontidão Play Store: exclusão de conta em Ajustes com confirmação por senha + digitar EXCLUIR, links de privacidade/exclusão; cálculos e demais telas iguais à 15.9 — correção visual da centralização da pesquisa de mês na aba Gastos no iPhone/Safari; base 15.8: aba Gastos com Gasto previsto e Recebimento previsto do mês selecionado, sem as lacunas Recebido/Pago do topo nessa aba; demais abas e cálculos iguais à 15.7 — nome da assistente genérico com preferência local opcional, Glass Mode em todos os botões e destaque azul claro do botão selecionado; Resumo limpo: Contas por mês e Cartões em painéis próprios abertos pelos atalhos, com pesquisa de mês passado/futuro; visual clean verde da 15.5 e lógica igual à 15.4 — CDI BCB SGS 12, apuração sem composição dentro do período, IR regressivo, coerência capital/bruto/IR/líquido, ponte de comandos por voz, Contas por mês, parcelamento, contas fixas, previsto, vencimentos, separação por cartão de crédito, Resumo sem o card da meta de economia, Cartões com pesquisa de mês e cores dos lançamentos: pago em vermelho claro, recebido em azul claro)
  * Supabase Auth + cofre criptografado + IndexedDB + sincronização Realtime.
  *
  * Compatibilidade do cofre:
@@ -322,6 +322,19 @@ async function dbSetMany(values){
       tx.oncomplete=resolve;
       tx.onerror=()=>reject(tx.error||new Error('Falha ao gravar no aparelho.'));
       tx.onabort=()=>reject(tx.error||new Error('Gravação local cancelada.'));
+    });
+  }finally{db.close();}
+}
+
+async function dbClearAll(){
+  const db=await openDB();
+  try{
+    await new Promise((resolve,reject)=>{
+      const tx=db.transaction(STORE_NAME,'readwrite');
+      tx.objectStore(STORE_NAME).clear();
+      tx.oncomplete=resolve;
+      tx.onerror=()=>reject(tx.error||new Error('Falha ao apagar os dados locais.'));
+      tx.onabort=()=>reject(tx.error||new Error('Apagar dados locais foi cancelado.'));
     });
   }finally{db.close();}
 }
@@ -1587,7 +1600,7 @@ async function importBackup(){
 }
 
 /* Distribuição e meta */
-/* Comandos da Quiridona — gerenciar por voz/chat, versão 1 (14.9).
+/* Comandos por voz — gerenciar por assistente/chat, versão 1 (14.9).
  *
  * Por que não há API remota nem acesso direto da assistente ao cofre:
  * os dados ficam criptografados (AES-GCM, chave PBKDF2 da senha do
@@ -1604,6 +1617,38 @@ async function importBackup(){
  * uma CÓPIA dos dados. Qualquer comando inválido rejeita o lote
  * inteiro, antes de qualquer alteração.
  */
+/* Nome da assistente: preferência LOCAL (localStorage), padrão genérico.
+ * Não sincroniza, não vai para o cofre nem para outros usuários. */
+const ASSISTANT_NAME_KEY='mcf-assistant-name';
+function assistantName(){
+  try{return (localStorage.getItem(ASSISTANT_NAME_KEY)||'').trim().slice(0,30);}catch(_){return '';}
+}
+function applyAssistantName(){
+  const name=assistantName();
+  const set=(id,text)=>{const el=$(id);if(el)el.textContent=text;};
+  set('assistantShortcutLabel',name||'Assistente');
+  set('assistantCardTitle',name?`Comandos de ${name} — gerenciar por voz`:'Comandos por voz — gerenciar por assistente');
+  const note=$('assistantCardNote');
+  if(note)note.textContent=`1) Fale com ${name||'seu assistente'} no WhatsApp, ele monta os comandos. 2) Cole aqui e confira a prévia. 3) Aplique — só o app, com sua senha já aberta, altera os dados.`;
+  set('piridonaCopyBtn',name?`Copiar resumo para ${name}`:'Copiar resumo para o assistente');
+  const ta=$('piridonaSummary');
+  if(ta)ta.placeholder=`Toque em "Copiar resumo para ${name||'o assistente'}" para gerar o resumo dos lançamentos pendentes, investimentos, meta e planejamento.`;
+  const priv=$('assistantPrivacyNote');
+  if(priv)priv.textContent=`${name||'Seu assistente'} nunca recebe sua senha, sua sessão ou o cofre criptografado. Os comandos só rodam dentro deste aplicativo, depois que você já abriu o cofre, e são salvos como qualquer lançamento feito na tela.`;
+  const input=$('assistantNameInput');
+  if(input&&document.activeElement!==input)input.value=name;
+}
+function saveAssistantName(){
+  const input=$('assistantNameInput');
+  const name=(input?.value||'').trim().slice(0,30);
+  try{
+    if(name)localStorage.setItem(ASSISTANT_NAME_KEY,name);
+    else localStorage.removeItem(ASSISTANT_NAME_KEY);
+  }catch(_){}
+  applyAssistantName();
+  const msg=$('assistantNameMsg');
+  if(msg)msg.textContent=name?`Pronto: neste aparelho, a assistente aparece como ${name}.`:'Pronto: nome removido, o app volta a mostrar só “assistente”.';
+}
 let piridonaCommandPreview=null;
 function piridonaStatusLabel(type,status){
   if(status==='pending')return 'pendente';
@@ -1754,7 +1799,7 @@ function buildPiridonaSummary(){
   const pendingOut=list.filter(i=>i.type==='out'&&i.status==='pending').reduce((s,i)=>s+i.value,0);
   const pending=[...records].filter(i=>i.status==='pending').sort((a,b)=>a.date.localeCompare(b.date)).slice(0,200);
   const lines=[];
-  lines.push(`RESUMO PARA A QUIRIDONA — Meu Controle Financeiro — ${today()} — mês ${month}`);
+  lines.push(`RESUMO PARA ${assistantName()?assistantName().toUpperCase():'O ASSISTENTE'} — Meu Controle Financeiro — ${today()} — mês ${month}`);
   lines.push(`Mês ${month}: recebido ${money(received)} · pago ${money(paid)} · saldo ${money(received-paid)} · a receber ${money(pendingIn)} · a pagar ${money(pendingOut)}`);
   lines.push(`Meta de economia: ${goalPercent}% · Renda planejada: ${money(Number(plan.income||0))}`);
   lines.push(`Pendentes (${pending.length}):`);
@@ -1785,7 +1830,7 @@ async function copyPiridonaSummary(){
     }else{
       throw new Error('Copie o texto da caixa abaixo manualmente.');
     }
-    piridonaShowResult('Resumo copiado. Cole no WhatsApp para a Quiridona.');
+    piridonaShowResult(`Resumo copiado. Cole no WhatsApp para ${assistantName()||'seu assistente'}.`);
   }catch(e){piridonaShowResult(`Não foi possível copiar: ${e.message}`,true);}
 }
 function previewPiridonaCommands(){
@@ -1894,6 +1939,79 @@ async function saveGoal(){
   }
 }
 
+/* Exclusão de conta (Play Store).
+   Apaga o cofre da nuvem (financial_vaults) e os dados locais.
+   Se o projeto Supabase tiver a função delete_my_account (ver instruções
+   do desenvolvedor), ela apaga também o login (auth.users); sem ela,
+   os dados são apagados e a sessão encerrada pelo cliente. */
+async function deleteAccount(){
+  const msg=$('deleteAccountMsg');
+  const say=t=>{if(msg)msg.textContent=t;};
+  const typed=($('deleteAccountConfirm')?.value||'').trim();
+  const password=$('deleteAccountPass')?.value||'';
+  if(typed!=='EXCLUIR'){say('Digite EXCLUIR, em letras maiúsculas, para confirmar.');return;}
+  if(!confirm('Excluir sua conta e apagar todos os seus dados da nuvem e deste aparelho? Isso não tem volta.'))return;
+  const btn=$('deleteAccountBtn'); if(btn)btn.disabled=true;
+  try{
+    if(currentUser){
+      if(!password)throw new Error('Digite sua senha para confirmar a exclusão.');
+      await initSupabase();
+      /* Revalida a senha e garante que é a mesma conta aberta. */
+      const {data:reauth,error:reauthError}=await supabaseClient.auth
+        .signInWithPassword({email:currentUser.email,password});
+      if(reauthError)throw new Error('Senha incorreta. A conta não foi excluída.');
+      if(!reauth?.user||reauth.user.id!==currentUser.id)
+        throw new Error('A senha não confere com a conta aberta. Nada foi apagado.');
+      const userId=currentUser.id;
+      try{await writeQueue;}catch(_){}
+      if(realtimeChannel){try{await supabaseClient.removeChannel(realtimeChannel);}catch(_){} realtimeChannel=null;}
+      /* 1) Tenta a função do servidor que apaga dados + login. */
+      let loginDeleted=false;
+      try{
+        const {error:rpcError}=await supabaseClient.rpc('delete_my_account');
+        if(!rpcError)loginDeleted=true;
+      }catch(_){/* função ainda não criada no Supabase: segue pelo cliente */}
+      if(!loginDeleted){
+        /* 2) Apaga o cofre da nuvem desta conta e confere que sumiu. */
+        const {error:delError}=await supabaseClient.from('financial_vaults')
+          .delete().eq('user_id',userId);
+        if(delError)throw new Error('Não foi possível apagar seus dados da nuvem agora. Nada foi apagado neste aparelho; tente de novo com internet ou peça a exclusão pela página Excluir conta.');
+        const {data:rest,error:checkError}=await supabaseClient.from('financial_vaults')
+          .select('user_id').eq('user_id',userId).maybeSingle();
+        if(checkError)throw checkError;
+        if(rest)throw new Error('Seus dados ainda estão na nuvem. A exclusão não foi concluída; tente novamente.');
+      }
+      try{await supabaseClient.auth.signOut();}catch(_){}
+    }else{
+      /* Modo somente neste aparelho: confere a senha do cofre local. */
+      const local=await localVaultInfo();
+      if(local.exists){
+        if(!password)throw new Error('Digite sua senha para confirmar a exclusão.');
+        try{
+          const key=await deriveKey(password,local.meta.salt);
+          await decryptData(local.blob,key);
+        }catch(_){throw new Error('Senha incorreta. Nada foi apagado.');}
+      }
+    }
+    /* Apaga o cofre local deste aparelho (vale também no modo local). */
+    await dbClearAll();
+    try{localStorage.removeItem(BACKUP_KEY);}catch(_){}
+    currentUser=null;cryptoKey=null;records=[];investments=[];deletedIds=[];goalPercent=15;goalUpdatedAt=0;
+    plan={income:0,percentages:{...DEFAULT_PERCENTAGES},updatedAt:0};editingId=null;remoteRevision=0;
+    if($('deleteAccountPass'))$('deleteAccountPass').value='';
+    if($('deleteAccountConfirm'))$('deleteAccountConfirm').value='';
+    $('app')?.classList.add('hidden');$('lock')?.classList.remove('hidden');
+    if($('pass'))$('pass').value='';
+    showMessage('Sua conta e seus dados foram excluídos. Obrigado por usar o Meu Controle Financeiro.');
+    setStatus('Conta excluída.');
+  }catch(error){
+    say(error.message||'Não foi possível excluir a conta.');
+    alert(error.message||'Não foi possível excluir a conta.');
+  }finally{
+    if(btn)btn.disabled=false;
+  }
+}
+
 /* Sessão */
 async function logout(){
   if(!confirm('Deseja sair e bloquear o aplicativo?'))return;
@@ -1941,6 +2059,7 @@ function bindEvents(){
   $('homePaidBtn')?.addEventListener('click',()=>{homePaymentFilter='paid';renderHomePayments();});
   $('exportBtn')?.addEventListener('click',async()=>{try{await exportBackup();}catch(e){alert(`Não foi possível criar o backup: ${e.message}`);}});
   $('importBtn')?.addEventListener('click',importBackup);
+  $('assistantNameSaveBtn')?.addEventListener('click',saveAssistantName);
   $('piridonaCopyBtn')?.addEventListener('click',copyPiridonaSummary);
   $('piridonaPreviewBtn')?.addEventListener('click',previewPiridonaCommands);
   $('piridonaApplyBtn')?.addEventListener('click',applyPiridonaCommands);
@@ -1958,12 +2077,14 @@ function bindEvents(){
   $('recurringList')?.addEventListener('click',e=>{const b=e.target.closest('button[data-recurring-stop]');if(!b)return;if(!confirm('Parar a repetição mensal desta conta? Os lançamentos já criados não serão apagados.'))return;stopRecurring(b.dataset.recurringStop);});
   $('syncBtn')?.addEventListener('click',async()=>{try{await syncNow();}catch(e){setStatus(`Falha na sincronização: ${e.message}`);alert(`Não foi possível sincronizar: ${e.message}`);}});
   $('logoutBtn')?.addEventListener('click',logout);
+  $('deleteAccountBtn')?.addEventListener('click',deleteAccount);
   $('homeLogoutBtn')?.addEventListener('click',logout);
 }
 
 /* Inicialização */
 async function boot(){
   bindEvents();
+  applyAssistantName();
   if($('date'))$('date').value=today();
   if($('expenseMonth'))$('expenseMonth').value=currentMonth();
   if($('cardsMonth'))$('cardsMonth').value=currentMonth();
