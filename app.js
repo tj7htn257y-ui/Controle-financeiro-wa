@@ -1,7 +1,7 @@
 'use strict';
 
 /*
- * Meu Controle Financeiro — versão 15.11 (cartões genéricos/personalizados: nenhum nome de cartão pessoal fixo no código; seletor e totais derivam dos cartões já presentes nos lançamentos da conta + opções genéricas + nome digitado pelo usuário, sem migração e sem renomear dados existentes; demais telas e cálculos iguais à 15.10 — prontidão Play Store: exclusão de conta em Ajustes com confirmação por senha + digitar EXCLUIR, links de privacidade/exclusão; cálculos e demais telas iguais à 15.9 — correção visual da centralização da pesquisa de mês na aba Gastos no iPhone/Safari; base 15.8: aba Gastos com Gasto previsto e Recebimento previsto do mês selecionado, sem as lacunas Recebido/Pago do topo nessa aba; demais abas e cálculos iguais à 15.7 — nome da assistente genérico com preferência local opcional, Glass Mode em todos os botões e destaque azul claro do botão selecionado; Resumo limpo: Contas por mês e Cartões em painéis próprios abertos pelos atalhos, com pesquisa de mês passado/futuro; visual clean verde da 15.5 e lógica igual à 15.4 — CDI BCB SGS 12, apuração sem composição dentro do período, IR regressivo, coerência capital/bruto/IR/líquido, ponte de comandos por voz, Contas por mês, parcelamento, contas fixas, previsto, vencimentos, separação por cartão de crédito, Resumo sem o card da meta de economia, Cartões com pesquisa de mês e cores dos lançamentos: pago em vermelho claro, recebido em azul claro)
+ * Meu Controle Financeiro — versão 15.12 (cabeçalho verde limpo, sem linha de saldo previsto em nenhuma aba e com a linha de pendente a pagar/a receber e os quadros Recebido/Pago somente na aba Resumo — e tipo de investimento Cripto: valor investido + preço de compra, quantidade calculada/editável, cotação automática em BRL de fonte pública sem chave com último valor guardado localmente, agrupamento por moeda com preço médio ponderado, sem CDI/apuração/IR de renda fixa; campos novos opcionais no cofre, login/sincronização inalterados; demais telas e cálculos iguais à 15.11 — cartões genéricos/personalizados: nenhum nome de cartão pessoal fixo no código; seletor e totais derivam dos cartões já presentes nos lançamentos da conta + opções genéricas + nome digitado pelo usuário, sem migração e sem renomear dados existentes; demais telas e cálculos iguais à 15.10 — prontidão Play Store: exclusão de conta em Ajustes com confirmação por senha + digitar EXCLUIR, links de privacidade/exclusão; cálculos e demais telas iguais à 15.9 — correção visual da centralização da pesquisa de mês na aba Gastos no iPhone/Safari; base 15.8: aba Gastos com Gasto previsto e Recebimento previsto do mês selecionado, sem as lacunas Recebido/Pago do topo nessa aba; demais abas e cálculos iguais à 15.7 — nome da assistente genérico com preferência local opcional, Glass Mode em todos os botões e destaque azul claro do botão selecionado; Resumo limpo: Contas por mês e Cartões em painéis próprios abertos pelos atalhos, com pesquisa de mês passado/futuro; visual clean verde da 15.5 e lógica igual à 15.4 — CDI BCB SGS 12, apuração sem composição dentro do período, IR regressivo, coerência capital/bruto/IR/líquido, ponte de comandos por voz, Contas por mês, parcelamento, contas fixas, previsto, vencimentos, separação por cartão de crédito, Resumo sem o card da meta de economia, Cartões com pesquisa de mês e cores dos lançamentos: pago em vermelho claro, recebido em azul claro)
  * Supabase Auth + cofre criptografado + IndexedDB + sincronização Realtime.
  *
  * Compatibilidade do cofre:
@@ -202,6 +202,10 @@ function parcelInfo(item){
 function stripParcelSuffix(desc){return String(desc||'').replace(/ - parcela \d+\/\d+$/,'');}
 function investmentMonthProfit(item,monthStr){
   if(!/^\d{4}-\d{2}$/.test(monthStr||''))return 0;
+  /* Cripto não tem histórico de cotação no app: a variação desde a
+     compra só é atribuída ao mês da compra; nos demais meses o
+     relatório mensal não inventa variação. */
+  if(item.type==='cripto')return item.date.slice(0,7)===monthStr?investmentSummary(item).profit:0;
   const [year,month]=monthStr.split('-').map(Number);
   const monthStart=`${monthStr}-01`;
   const monthEnd=new Date(Date.UTC(year,month,0)).toISOString().slice(0,10);
@@ -216,6 +220,7 @@ function investmentMonthProfit(item,monthStr){
   return after-before-deposits+withdrawals;
 }
 function irBandNote(item){
+  if(item.type==='cripto')return 'Cripto: sem CDI e sem IR de renda fixa neste cálculo; imposto sobre cripto, se houver, é apurado na venda conforme as regras vigentes.';
   if(investmentIsTaxExempt(item))return 'Isento de IR (LCI, LCA ou poupança).';
   const pct=r=>(r*100).toLocaleString('pt-BR',{maximumFractionDigits:1})+'%';
   const days=investmentDays(item.date,today());
@@ -460,7 +465,18 @@ function normalizeInvestments(list){
     const amount=Number(item.amount),rate=Number(item.rate),date=String(item.date||'');
     const type=String(item.type||'cdb'),mode=String(item.mode||'fixed'),period=String(item.period||'annual');
     if(!id||ids.has(id)||!name||name.length>120||!Number.isFinite(amount)||amount<=0||!validDate(date)||!Number.isFinite(rate)||rate<0||rate>10000)throw new Error('Há um investimento com dados inválidos.');
-    if(!['cdb','lci','lca','tesouro','poupanca','outro'].includes(type)||!['fixed','principal','cdi'].includes(mode)||!['daily','weekly','monthly','annual'].includes(period))throw new Error('Tipo ou periodicidade de investimento inválido.');
+    if(!['cdb','lci','lca','tesouro','poupanca','cripto','outro'].includes(type)||!['fixed','principal','cdi','cripto'].includes(mode)||!['daily','weekly','monthly','annual'].includes(period))throw new Error('Tipo ou periodicidade de investimento inválido.');
+    /* v15.12: campos de cripto são opcionais e só existem no tipo
+       cripto; investimentos antigos não têm o campo e continuam
+       exatamente como estavam (sem migração). */
+    let crypto=null;
+    if(type==='cripto'){
+      const c=item.crypto&&typeof item.crypto==='object'&&!Array.isArray(item.crypto)?item.crypto:{};
+      const symbol=String(c.symbol||'').trim().toUpperCase();
+      const quantity=Number(c.quantity),buyPrice=Number(c.buyPrice);
+      if(!/^[A-Z0-9]{2,10}$/.test(symbol)||!Number.isFinite(quantity)||quantity<=0||!Number.isFinite(buyPrice)||buyPrice<=0)throw new Error('Investimento em cripto com dados inválidos.');
+      crypto={symbol,quantity,buyPrice,broker:String(c.broker||'').trim().slice(0,60)};
+    }
     const maturity=item.maturity&&validDate(item.maturity)?item.maturity:null;
     const movements=Array.isArray(item.movements)?item.movements.map(m=>{
       const mid=String(m.id||randomId()),kind=String(m.kind||''),value=Number(m.value),md=String(m.date||'');
@@ -468,7 +484,7 @@ function normalizeInvestments(list){
       return {id:mid,kind,value,date:md,note:String(m.note||'').slice(0,200)};
     }):[];
     ids.add(id);
-    return {id,name,amount,type,mode,rate,period,date,maturity,active:item.active!==false,movements,updatedAt:Number(item.updatedAt||Date.now())};
+    return {id,name,amount,type,mode,rate,period,date,maturity,active:item.active!==false,movements,...(crypto?{crypto}:{}),updatedAt:Number(item.updatedAt||Date.now())};
   });
 }
 function normalizeVault(data){
@@ -830,9 +846,12 @@ function showTab(tab){
   const allowed=['home','planning','expenses','add','investments','settings','contasMes','cartoes'];
   if(!allowed.includes(tab))return;
   allowed.forEach(n=>$(n)?.classList.toggle('hidden',n!==tab));
-  /* v15.8: somente na aba Gastos as lacunas Recebido/Pago do
-     topo somem; nas outras abas o topo fica como estava. */
-  $('heroHeader')?.classList.toggle('expenses-mode',tab==='expenses');
+  /* v15.12: a linha de pendente a pagar/a receber e os quadros
+     Recebido/Pago do cabeçalho aparecem somente na aba Resumo
+     (classe home-mode + CSS header .stats/#pendingSummary);
+     nas demais abas somem. Não há linha de saldo previsto em
+     nenhuma aba. */
+  $('heroHeader')?.classList.toggle('home-mode',tab==='home');
   const navTab=(tab==='contasMes'||tab==='cartoes')?'home':tab;
   document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab||(b.closest&&b.closest('nav')&&b.dataset.tab===navTab)));
   if(tab==='contasMes')renderHomePayments();
@@ -937,9 +956,10 @@ function render(){
   if($('balance'))$('balance').textContent=money(income-expense);
   if($('income'))$('income').textContent=money(income);
   if($('expense'))$('expense').textContent=money(expense);
+  /* v15.12: pendente a pagar/a receber no cabeçalho, visível só
+     na aba Resumo (classe home-mode no showTab). Sem linha de
+     saldo previsto em nenhuma aba. */
   if($('pendingSummary'))$('pendingSummary').textContent=`Pendente: ${money(pendingOut)} a pagar · ${money(pendingIn)} a receber`;
-  const previstoIn=income+pendingIn,previstoOut=expense+pendingOut,previsto=previstoIn-previstoOut;
-  if($('previstoSummary'))$('previstoSummary').innerHTML=`Saldo previsto do mês: <strong class="${previsto<0?'negative':''}">${money(previsto)}</strong> (receita prevista ${money(previstoIn)} − despesa prevista ${money(previstoOut)})`;
   /* v15.2: o card da meta saiu do Resumo; os elementos goalText/
      goalProgress/goalRing não existem mais no HTML e os acessos
      abaixo são protegidos. O dado da meta continua no cofre e a
@@ -1416,6 +1436,25 @@ function investmentLotsAtDate(item,asOf=today()){
   };
 }
 function investmentGross(item,asOf=today()){
+  if(item.type==='cripto'){
+    /* Cripto: valor atual = quantidade x cotação automática em BRL
+       (último preço conhecido; sem cotação, usa o preço de compra,
+       nunca zera). Sem CDI, sem apuração e sem IR de renda fixa:
+       profit pode ser negativo e net = gross. Assim os totais da
+       carteira seguem coerentes: líquido = aplicado + rendimento
+       bruto - IR (o IR continua só da renda fixa). */
+    const capital=Number(item.amount)||0;
+    const quantity=Number(item.crypto?.quantity)||0;
+    const quote=cryptoQuoteFor(item.crypto?.symbol);
+    const price=quote?quote.price:(Number(item.crypto?.buyPrice)||0);
+    const beforePurchase=validDate(asOf)&&asOf<item.date;
+    const gross=beforePurchase?0:quantity*price;
+    const cap=beforePurchase?0:capital;
+    const profit=gross-cap;
+    return {gross,capital:cap,capitalized:gross,baseCapitalizada:gross,profit,balance:gross,
+      tax:0,realizedTax:0,netProfit:profit,net:gross,
+      cryptoPrice:price,cryptoQuoteAt:quote?quote.at:null,cryptoQuoteStale:!quote};
+  }
   const valuationDate=investmentValuationDate(item,asOf);
   const state=investmentLotsAtDate(item,valuationDate);
   const lots=state.lots;
@@ -1463,6 +1502,114 @@ function investmentTax(item,profit,asOf=today()){
   return investmentGross(item,asOf).tax;
 }
 function investmentSummary(item){return investmentGross(item);}
+
+/* ===== Cripto (v15.12) — cotação automática em BRL =====
+   Fonte primária: Coinbase (preço spot SIGLA-BRL, sem chave, CORS
+   aberto). Reserva: CoinGecko para siglas conhecidas. O último
+   preço de cada moeda fica guardado só neste aparelho
+   (localStorage), fora do cofre: cotação não é dado da conta e
+   não sincroniza. Sem internet/falha, usa o último preço
+   conhecido e avisa; nunca zera o investimento. */
+const CRYPTO_QUOTES_KEY='mcf-crypto-quotes';
+const CRYPTO_COINGECKO_IDS={BTC:'bitcoin',ETH:'ethereum',SOL:'solana',XRP:'ripple',ADA:'cardano',DOGE:'dogecoin',LTC:'litecoin',USDC:'usd-coin',USDT:'tether',BNB:'binancecoin',DOT:'polkadot',MATIC:'matic-network',LINK:'chainlink',AVAX:'avalanche-2',SHIB:'shibainu',TRX:'tron',NEAR:'near',ATOM:'cosmos',UNI:'uniswap',XLM:'stellar'};
+const CRYPTO_NAMES={BTC:'Bitcoin',ETH:'Ethereum',SOL:'Solana',XRP:'XRP',ADA:'Cardano',DOGE:'Dogecoin',LTC:'Litecoin',USDC:'USD Coin',USDT:'Tether',BNB:'BNB',DOT:'Polkadot',LINK:'Chainlink',AVAX:'Avalanche'};
+let cryptoQuotesCache=null;
+let cryptoQuotesState={loading:false,lastError:null,lastAttemptAt:0};
+function cryptoQuotesLoad(){
+  if(cryptoQuotesCache)return cryptoQuotesCache;
+  cryptoQuotesCache={};
+  try{
+    const raw=JSON.parse(localStorage.getItem(CRYPTO_QUOTES_KEY)||'{}');
+    if(raw&&typeof raw==='object'&&!Array.isArray(raw)){
+      for(const [symbol,q] of Object.entries(raw)){
+        const price=Number(q?.price),at=Number(q?.at);
+        if(/^[A-Z0-9]{2,10}$/.test(symbol)&&Number.isFinite(price)&&price>0&&Number.isFinite(at)&&at>0)cryptoQuotesCache[symbol]={price,at};
+      }
+    }
+  }catch(_){cryptoQuotesCache={};}
+  return cryptoQuotesCache;
+}
+function cryptoQuotesSave(){
+  try{localStorage.setItem(CRYPTO_QUOTES_KEY,JSON.stringify(cryptoQuotesLoad()));}catch(_){}
+}
+function cryptoQuoteFor(symbol){
+  if(!symbol)return null;
+  return cryptoQuotesLoad()[String(symbol).toUpperCase()]||null;
+}
+function cryptoSymbolsInUse(){
+  return [...new Set(investments.filter(x=>x.type==='cripto'&&x.crypto?.symbol).map(x=>x.crypto.symbol))];
+}
+async function fetchCryptoQuoteCoinbase(symbol){
+  const response=await fetch(`https://api.coinbase.com/v2/prices/${encodeURIComponent(symbol)}-BRL/spot`,{cache:'no-store'});
+  if(!response.ok)throw new Error(`Coinbase HTTP ${response.status}`);
+  const data=await response.json();
+  const price=Number(data?.data?.amount);
+  if(!Number.isFinite(price)||price<=0)throw new Error('Coinbase sem preço válido.');
+  return price;
+}
+async function fetchCryptoQuotesCoinGecko(symbols){
+  const ids=symbols.map(sym=>CRYPTO_COINGECKO_IDS[sym]).filter(Boolean);
+  if(!ids.length)return {};
+  const response=await fetch(`https://api.coingecko.com/api/v3/simple/price?ids=${encodeURIComponent(ids.join(','))}&vs_currencies=brl`,{cache:'no-store'});
+  if(!response.ok)throw new Error(`CoinGecko HTTP ${response.status}`);
+  const data=await response.json();
+  const out={};
+  for(const sym of symbols){
+    const id=CRYPTO_COINGECKO_IDS[sym];
+    const price=Number(id?data?.[id]?.brl:NaN);
+    if(Number.isFinite(price)&&price>0)out[sym]=price;
+  }
+  return out;
+}
+async function loadCryptoQuotes(force=false){
+  const symbols=cryptoSymbolsInUse();
+  if(!symbols.length||cryptoQuotesState.loading)return;
+  const now=Date.now();
+  const fresh=symbols.every(sym=>{const q=cryptoQuoteFor(sym);return q&&now-q.at<60000;});
+  if(!force&&fresh)return;
+  if(!force&&now-cryptoQuotesState.lastAttemptAt<30000)return;
+  cryptoQuotesState.loading=true;
+  cryptoQuotesState.lastAttemptAt=now;
+  const missing=[];
+  try{
+    for(const symbol of symbols){
+      try{
+        const price=await fetchCryptoQuoteCoinbase(symbol);
+        cryptoQuotesLoad()[symbol]={price,at:Date.now()};
+      }catch(_){missing.push(symbol);}
+    }
+    if(missing.length){
+      try{
+        const fallback=await fetchCryptoQuotesCoinGecko(missing);
+        for(const [symbol,price] of Object.entries(fallback))cryptoQuotesLoad()[symbol]={price,at:Date.now()};
+      }catch(_){/* mantém último preço conhecido */}
+    }
+    cryptoQuotesSave();
+    const stillMissing=symbols.filter(sym=>{const q=cryptoQuoteFor(sym);return !q||Date.now()-q.at>=60000;});
+    cryptoQuotesState.lastError=stillMissing.length?`Sem cotação nova para ${stillMissing.join(', ')}; mostrando o último valor conhecido.` :null;
+  }finally{
+    cryptoQuotesState.loading=false;
+  }
+}
+async function retryCryptoQuotes(){
+  const button=$('investmentCryptoRetry');
+  if(button){button.disabled=true;button.textContent='Atualizando cotação...';}
+  try{await loadCryptoQuotes(true);}
+  finally{
+    if(button){button.disabled=false;button.textContent='Atualizar cotação cripto';}
+    renderInvestments();
+  }
+}
+function cryptoQtyText(quantity,symbol){
+  const q=Number(quantity)||0;
+  const text=q.toLocaleString('pt-BR',{minimumFractionDigits:0,maximumFractionDigits:8});
+  return `${text} ${symbol||''}`.trim();
+}
+function cryptoPctText(profit,capital){
+  if(!capital)return '—';
+  const pct=profit/capital*100;
+  return `${pct>=0?'+':''}${pct.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})}%`;
+}
 function investmentMovementHistory(item){return [...investmentDeposits(item).map(m=>({...m,kind:'Aporte'})),...investmentWithdrawals(item).map(m=>({...m,kind:'Resgate'}))].sort((a,b)=>b.date.localeCompare(a.date));}
 function renderInvestments(){
   if(!$('investmentList'))return;
@@ -1473,7 +1620,32 @@ function renderInvestments(){
   $('investmentTax')&&( $('investmentTax').textContent=money(tax));
   $('investmentRealizedTax')&&( $('investmentRealizedTax').textContent=money(realizedTax));
   $('investmentNet')&&( $('investmentNet').textContent=money(net));
-  $('investmentList').innerHTML=summaries.length?summaries.map(({item,summary})=>`<article class="record"><div class="record-main"><div class="record-title">${escapeHTML(item.name)}</div><small>${investmentTypeLabel(item.type)} · ${item.mode==='cdi'?`${item.rate}% do CDI · apuração ${periodLabel(item.period)}`:`${item.rate}% do valor investido · ${periodLabel(item.period)}`} · Aplicado em ${dateBR(item.date)}</small><small>Capital aplicado: ${money(summary.capital)} · Capital bruto capitalizado: ${money(summary.capitalized)} · Rendimento bruto: ${money(summary.profit)}</small><small>IR estimado sobre saldo aplicado: ${money(summary.tax)} · Rendimento líquido: ${money(summary.netProfit)} · IR apurado em resgates: ${money(summary.realizedTax)} · Líquido: ${money(summary.net)}</small><small>Rendimento no mês: ${money(investmentMonthProfit(item,currentMonth()))}${item.maturity?` · Vencimento: ${dateBR(item.maturity)}`:' · Sem vencimento'}</small><small>${escapeHTML(irBandNote(item))}</small><span class="status ${item.active?'completed':'pending'}">${item.active?'Ativo':'Encerrado'}</span></div><div class="record-side"><strong>${money(summary.net)}</strong><div class="record-actions"><button class="mini secondary" data-invest-action="deposit" data-id="${escapeHTML(item.id)}">Novo aporte</button><button class="mini secondary" data-invest-action="withdraw" data-id="${escapeHTML(item.id)}">Resgatar</button><button class="mini secondary" data-invest-action="history" data-id="${escapeHTML(item.id)}">Histórico</button><button class="mini secondary" data-invest-action="edit" data-id="${escapeHTML(item.id)}">Editar</button><button class="mini danger" data-invest-action="delete" data-id="${escapeHTML(item.id)}">Excluir</button></div></div></article>`).join(''):'<p class="muted">Nenhum investimento cadastrado.</p>';
+  const cryptoGroups=new Map();
+  const cards=[];
+  for(const entry of summaries){
+    if(entry.item.type==='cripto'){
+      const symbol=entry.item.crypto.symbol;
+      if(!cryptoGroups.has(symbol)){cryptoGroups.set(symbol,[]);cards.push({cryptoSymbol:symbol,entries:cryptoGroups.get(symbol)});}
+      cryptoGroups.get(symbol).push(entry);
+    }else cards.push({entry});
+  }
+  const rfCard=({item,summary})=>`<article class="record"><div class="record-main"><div class="record-title">${escapeHTML(item.name)}</div><small>${investmentTypeLabel(item.type)} · ${item.mode==='cdi'?`${item.rate}% do CDI · apuração ${periodLabel(item.period)}`:`${item.rate}% do valor investido · ${periodLabel(item.period)}`} · Aplicado em ${dateBR(item.date)}</small><small>Capital aplicado: ${money(summary.capital)} · Capital bruto capitalizado: ${money(summary.capitalized)} · Rendimento bruto: ${money(summary.profit)}</small><small>IR estimado sobre saldo aplicado: ${money(summary.tax)} · Rendimento líquido: ${money(summary.netProfit)} · IR apurado em resgates: ${money(summary.realizedTax)} · Líquido: ${money(summary.net)}</small><small>Rendimento no mês: ${money(investmentMonthProfit(item,currentMonth()))}${item.maturity?` · Vencimento: ${dateBR(item.maturity)}`:' · Sem vencimento'}</small><small>${escapeHTML(irBandNote(item))}</small><span class="status ${item.active?'completed':'pending'}">${item.active?'Ativo':'Encerrado'}</span></div><div class="record-side"><strong>${money(summary.net)}</strong><div class="record-actions"><button class="mini secondary" data-invest-action="deposit" data-id="${escapeHTML(item.id)}">Novo aporte</button><button class="mini secondary" data-invest-action="withdraw" data-id="${escapeHTML(item.id)}">Resgatar</button><button class="mini secondary" data-invest-action="history" data-id="${escapeHTML(item.id)}">Histórico</button><button class="mini secondary" data-invest-action="edit" data-id="${escapeHTML(item.id)}">Editar</button><button class="mini danger" data-invest-action="delete" data-id="${escapeHTML(item.id)}">Excluir</button></div></div></article>`;
+  const cryptoCard=(symbol,entries)=>{
+    const quantity=entries.reduce((sum,e)=>sum+(Number(e.item.crypto.quantity)||0),0);
+    const capital=entries.reduce((sum,e)=>sum+e.summary.capital,0);
+    const gross=entries.reduce((sum,e)=>sum+e.summary.gross,0);
+    const profit=gross-capital;
+    const avgPrice=quantity>0?capital/quantity:0;
+    const quote=cryptoQuoteFor(symbol);
+    const currentPrice=quote?quote.price:(entries[0]?.summary.cryptoPrice||0);
+    const title=CRYPTO_NAMES[symbol]?`${CRYPTO_NAMES[symbol]} (${symbol})`:symbol;
+    const quoteNote=quote
+      ?`Cotação atual: ${money(currentPrice)} · atualizada às ${new Date(quote.at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}`
+      :`Sem cotação automática ainda: mostrando pelo preço de compra (${money(currentPrice)}). Conecte-se à internet e toque em Atualizar cotação cripto.`;
+    const purchases=entries.map(({item,summary})=>`<small>Compra em ${dateBR(item.date)}${item.crypto.broker?` · ${escapeHTML(item.crypto.broker)}`:''}: ${money(item.amount)} a ${money(item.crypto.buyPrice)} = ${cryptoQtyText(item.crypto.quantity,symbol)} · valor atual ${money(summary.gross)} <button class="mini secondary" data-invest-action="edit" data-id="${escapeHTML(item.id)}">Editar</button> <button class="mini danger" data-invest-action="delete" data-id="${escapeHTML(item.id)}">Excluir</button></small>`).join('');
+    return `<article class="record"><div class="record-main"><div class="record-title">${escapeHTML(title)}</div><small>Cripto · ${cryptoQtyText(quantity,symbol)} · ${entries.length} compra${entries.length===1?'':'s'}</small><small>Valor investido: ${money(capital)} · Preço médio de compra: ${money(avgPrice)}</small><small>${escapeHTML(quoteNote)}</small><small>Resultado: <strong class="${profit>=0?'amount in':'amount out'}">${money(profit)} (${cryptoPctText(profit,capital)})</strong></small>${purchases}<small>${escapeHTML(irBandNote(entries[0].item))}</small><span class="status completed">Ativo</span></div><div class="record-side"><strong>${money(gross)}</strong><div class="record-actions"><button class="mini secondary" data-invest-action="crypto-new" data-symbol="${escapeHTML(symbol)}">Nova compra</button></div></div></article>`;
+  };
+  $('investmentList').innerHTML=cards.length?cards.map(card=>card.cryptoSymbol?cryptoCard(card.cryptoSymbol,card.entries):rfCard(card.entry)).join(''):'<p class="muted">Nenhum investimento cadastrado.</p>';
   renderInvestmentReports();
   const cdiStatus=$('investmentCdiStatus');
   if(cdiStatus){
@@ -1487,6 +1659,25 @@ function renderInvestments(){
       $('investmentCdiRetry')?.classList.add('hidden');
     }
   }
+  const cryptoStatus=$('investmentCryptoStatus');
+  const hasCrypto=investments.some(x=>x.type==='cripto');
+  if(cryptoStatus){
+    if(hasCrypto&&cryptoQuotesState.lastError){
+      cryptoStatus.textContent=cryptoQuotesState.lastError;
+      cryptoStatus.classList.remove('hidden');
+    }else{
+      cryptoStatus.textContent='';
+      cryptoStatus.classList.add('hidden');
+    }
+  }
+  $('investmentCryptoRetry')?.classList.toggle('hidden',!hasCrypto);
+  if(hasCrypto){
+    const symbols=cryptoSymbolsInUse();
+    const stale=symbols.some(sym=>{const q=cryptoQuoteFor(sym);return !q||Date.now()-q.at>=60000;});
+    if(stale&&!cryptoQuotesState.loading&&Date.now()-cryptoQuotesState.lastAttemptAt>=30000){
+      loadCryptoQuotes().then(()=>renderInvestments());
+    }
+  }
   const cdiStart=investments.filter(x=>x.mode==='cdi').map(x=>x.date).sort()[0];
   const cdiLoadKey=cdiStart?`${cdiStart}:${today()}`:null;
   if(cdiLoadKey&&investmentRatesCache.loadedFor!==cdiLoadKey&&
@@ -1495,7 +1686,7 @@ function renderInvestments(){
     loadInvestmentCDI().then(()=>renderInvestments());
   }
 }
-function investmentTypeLabel(t){return ({cdb:'CDB',lci:'LCI',lca:'LCA',tesouro:'Tesouro Direto',poupanca:'Poupança',outro:'Outro'})[t]||'Outro';}
+function investmentTypeLabel(t){return ({cdb:'CDB',lci:'LCI',lca:'LCA',tesouro:'Tesouro Direto',poupanca:'Poupança',cripto:'Cripto',outro:'Outro'})[t]||'Outro';}
 function periodLabel(p){return ({daily:'diária',weekly:'semanal',monthly:'mensal',annual:'anual'})[p]||'não definida';}
 function renderInvestmentReports(){
   const box=$('investmentReport');
@@ -1530,8 +1721,26 @@ function renderInvestmentReports(){
     ?rows.map(x=>`<div class="record"><div class="record-main">${escapeHTML(x.name)}</div><strong class="${x.profit>=0?'amount in':'amount out'}">${money(x.profit)}</strong></div>`).join('')
     :'<p class="muted">Nenhum investimento com saldo neste mês.</p>';
 }
-function resetInvestmentForm(){editingInvestmentId=null;['investmentName','investmentAmount','investmentRate','investmentDate','investmentMaturity'].forEach(id=>{if($(id))$(id).value='';});if($('investmentDate'))$('investmentDate').value=today();if($('investmentType'))$('investmentType').value='cdb';if($('investmentMode'))$('investmentMode').value='';if($('investmentPeriod'))$('investmentPeriod').value='';if($('investmentRate'))$('investmentRate').value='';if($('investmentFormTitle'))$('investmentFormTitle').textContent='Novo investimento';if($('investmentSave'))$('investmentSave').textContent='Cadastrar investimento';toggleInvestmentRateFields();}
+function resetInvestmentForm(){editingInvestmentId=null;['investmentName','investmentAmount','investmentRate','investmentDate','investmentMaturity','investmentCryptoBuyPrice','investmentCryptoQuantity','investmentCryptoBroker'].forEach(id=>{if($(id))$(id).value='';});if($('investmentDate'))$('investmentDate').value=today();if($('investmentType'))$('investmentType').value='cdb';if($('investmentCryptoSymbol'))$('investmentCryptoSymbol').value='BTC';if($('investmentMode'))$('investmentMode').value='';if($('investmentPeriod'))$('investmentPeriod').value='';if($('investmentRate'))$('investmentRate').value='';if($('investmentFormTitle'))$('investmentFormTitle').textContent='Novo investimento';if($('investmentSave'))$('investmentSave').textContent='Cadastrar investimento';toggleInvestmentRateFields();}
+function syncCryptoQuantity(){
+  const amount=Number($('investmentAmount')?.value),price=Number($('investmentCryptoBuyPrice')?.value);
+  const qty=$('investmentCryptoQuantity');
+  if(!qty)return;
+  if(Number.isFinite(amount)&&amount>0&&Number.isFinite(price)&&price>0){
+    const computed=amount/price;
+    qty.value=String(computed>=0.00000001?Number(computed.toFixed(8)):Number(computed.toPrecision(8)));
+  }
+}
+function toggleCryptoFields(){
+  const isCrypto=$('investmentType')?.value==='cripto';
+  $('investmentCryptoFields')?.classList.toggle('hidden',!isCrypto);
+  $('investmentRfFields')?.classList.toggle('hidden',isCrypto);
+  const name=$('investmentName');
+  if(name)name.placeholder=isCrypto?'Ex.: Bitcoin (BTC) — opcional':'Ex.: CDB Banco X';
+  if(isCrypto)syncCryptoQuantity();
+}
 function toggleInvestmentRateFields(){
+  toggleCryptoFields();
   const cdi=$('investmentMode')?.value==='cdi';
   const wrap=$('investmentPeriodWrap');
   const period=$('investmentPeriod');
@@ -1547,7 +1756,31 @@ function toggleInvestmentRateFields(){
     ?'Informe o percentual do CDI (por exemplo, 105%, 110% ou 120%). O CDI segue a série diária do Banco Central (SGS 12): dentro de cada período o rendimento acumula sobre o capital já capitalizado, sem compor sobre o rendimento do período corrente, e é incorporado ao capital na periodicidade escolhida: diária, semanal, mensal ou anual.'
     :'Informe o percentual sobre o valor investido e escolha a periodicidade correspondente ao seu investimento. A taxa informada vale para cada período e é capitalizada ao final dele.';
 }
+async function saveCryptoInvestment(){
+  const symbol=String($('investmentCryptoSymbol').value||'').trim().toUpperCase();
+  const amount=Number($('investmentAmount').value);
+  const buyPrice=Number($('investmentCryptoBuyPrice').value);
+  let quantity=Number($('investmentCryptoQuantity').value);
+  const date=$('investmentDate').value;
+  const broker=String($('investmentCryptoBroker').value||'').trim().slice(0,60);
+  if(!/^[A-Z0-9]{2,10}$/.test(symbol))return alert('Informe a sigla da moeda (ex.: BTC).');
+  if(!Number.isFinite(amount)||amount<=0)return alert('Informe o valor investido, maior que zero.');
+  if(!Number.isFinite(buyPrice)||buyPrice<=0)return alert('Informe o preço de compra por unidade, maior que zero.');
+  if(!Number.isFinite(quantity)||quantity<=0)quantity=amount/buyPrice;
+  if(!validDate(date))return alert('Informe a data da compra corretamente.');
+  const typedName=$('investmentName').value.trim();
+  const name=typedName||(CRYPTO_NAMES[symbol]?`${CRYPTO_NAMES[symbol]} (${symbol})`:symbol);
+  const old=investments,existing=editingInvestmentId?investments.find(x=>x.id===editingInvestmentId):null;
+  const item={id:existing?.id||randomId(),name,amount,type:'cripto',mode:'cripto',rate:0,period:'daily',date,maturity:null,active:true,movements:existing?.movements||[],crypto:{symbol,quantity,buyPrice,broker},updatedAt:Date.now()};
+  investments=existing?investments.map(x=>x.id===existing.id?item:x):[...investments,item];
+  try{
+    const result=await persist();resetInvestmentForm();renderInvestments();
+    loadCryptoQuotes(true).then(()=>renderInvestments());
+    alert(persistenceFeedback(result,'Investimento em cripto'));
+  }catch(e){investments=old;alert(`Não foi possível salvar: ${e.message}`);}
+}
 async function saveInvestment(){
+  if($('investmentType').value==='cripto')return saveCryptoInvestment();
   const name=$('investmentName').value.trim(),amount=Number($('investmentAmount').value),rate=Number($('investmentRate').value),date=$('investmentDate').value,type=$('investmentType').value,mode=$('investmentMode').value,period=$('investmentPeriod').value,maturity=$('investmentMaturity').value||null;
   if(!name||!$('investmentRate').value.trim()||!Number.isFinite(amount)||amount<=0||!Number.isFinite(rate)||rate<0||!validDate(date))return alert('Preencha nome, valor, taxa e data corretamente.');
   if(!['cdi','principal'].includes(mode))return alert('Escolha a forma de rendimento: percentual do CDI ou percentual do valor investido.');
@@ -1559,13 +1792,21 @@ async function saveInvestment(){
   investments=existing?investments.map(x=>x.id===existing.id?item:x):[...investments,item];
   try{const result=await persist();resetInvestmentForm();renderInvestments();alert(persistenceFeedback(result,'Investimento'));}catch(e){investments=old;alert(`Não foi possível salvar: ${e.message}`);}
 }
-function editInvestment(id){const x=investments.find(i=>i.id===id);if(!x)return;editingInvestmentId=id;$('investmentName').value=x.name;$('investmentAmount').value=x.amount;$('investmentRate').value=x.rate;$('investmentDate').value=x.date;$('investmentMaturity').value=x.maturity||'';$('investmentType').value=x.type;$('investmentMode').value=x.mode==='fixed'?'principal':x.mode;$('investmentPeriod').value=['daily','weekly','monthly','annual'].includes(x.period)?x.period:'';$('investmentFormTitle').textContent='Editar investimento';$('investmentSave').textContent='Salvar alterações';toggleInvestmentRateFields();$('investmentName').scrollIntoView({behavior:'smooth',block:'center'});}
-async function addInvestmentMovement(id,kind){const item=investments.find(x=>x.id===id);if(!item)return;const raw=prompt(kind==='deposit'?'Valor do novo aporte (R$):':'Valor do resgate (R$):');if(raw===null)return;const value=Number(raw.replace(',','.'));if(!Number.isFinite(value)||value<=0)return alert('Informe um valor maior que zero.');const date=prompt('Data da movimentação (AAAA-MM-DD):',today())||today();if(!validDate(date)||date<item.date||date>today()||(item.maturity&&date>item.maturity))return alert('Informe uma data válida, entre a aplicação e hoje, sem ultrapassar o vencimento.');if(kind==='withdrawal'&&value>investmentSummary(item,date).gross+0.000001)return alert('O resgate não pode superar o saldo bruto disponível na data informada.');const old=investments;const updated={...item,movements:[...(item.movements||[]),{id:randomId(),kind,value,date}],updatedAt:Date.now()};investments=investments.map(x=>x.id===id?updated:x);try{const result=await persist();renderInvestments();alert(persistenceFeedback(result,kind==='deposit'?'Aporte':'Resgate'));}catch(e){investments=old;alert(`Não foi possível registrar: ${e.message}`);}}
+function editInvestment(id){const x=investments.find(i=>i.id===id);if(!x)return;editingInvestmentId=id;$('investmentName').value=x.name;$('investmentAmount').value=x.amount;$('investmentRate').value=x.rate;$('investmentDate').value=x.date;$('investmentMaturity').value=x.maturity||'';$('investmentType').value=x.type;$('investmentMode').value=x.mode==='fixed'?'principal':(x.mode==='cripto'?'':x.mode);$('investmentPeriod').value=['daily','weekly','monthly','annual'].includes(x.period)?x.period:'';if(x.type==='cripto'&&x.crypto){$('investmentCryptoSymbol').value=x.crypto.symbol;$('investmentCryptoBuyPrice').value=x.crypto.buyPrice;$('investmentCryptoQuantity').value=x.crypto.quantity;$('investmentCryptoBroker').value=x.crypto.broker||'';}$('investmentFormTitle').textContent='Editar investimento';$('investmentSave').textContent='Salvar alterações';toggleInvestmentRateFields();$('investmentName').scrollIntoView({behavior:'smooth',block:'center'});}
+async function addInvestmentMovement(id,kind){const item=investments.find(x=>x.id===id);if(!item)return;if(item.type==='cripto')return alert('Para cripto, use Nova compra para registrar outra compra da mesma moeda; o app soma quantidade, investido e preço médio.');const raw=prompt(kind==='deposit'?'Valor do novo aporte (R$):':'Valor do resgate (R$):');if(raw===null)return;const value=Number(raw.replace(',','.'));if(!Number.isFinite(value)||value<=0)return alert('Informe um valor maior que zero.');const date=prompt('Data da movimentação (AAAA-MM-DD):',today())||today();if(!validDate(date)||date<item.date||date>today()||(item.maturity&&date>item.maturity))return alert('Informe uma data válida, entre a aplicação e hoje, sem ultrapassar o vencimento.');if(kind==='withdrawal'&&value>investmentSummary(item,date).gross+0.000001)return alert('O resgate não pode superar o saldo bruto disponível na data informada.');const old=investments;const updated={...item,movements:[...(item.movements||[]),{id:randomId(),kind,value,date}],updatedAt:Date.now()};investments=investments.map(x=>x.id===id?updated:x);try{const result=await persist();renderInvestments();alert(persistenceFeedback(result,kind==='deposit'?'Aporte':'Resgate'));}catch(e){investments=old;alert(`Não foi possível registrar: ${e.message}`);}}
 function showInvestmentHistory(id){const item=investments.find(x=>x.id===id);if(!item)return;const lines=investmentMovementHistory(item).map(m=>`${m.kind} · ${dateBR(m.date)} · ${money(m.value)}`);alert(`${item.name}\n\n${lines.join('\n')||'Sem movimentações adicionais.'}`);}
 async function handleInvestmentAction(event){
   const b=event.target.closest('button[data-invest-action]');
   if(!b)return;
   const id=b.dataset.id,action=b.dataset.investAction;
+  if(action==='crypto-new'){
+    resetInvestmentForm();
+    $('investmentType').value='cripto';
+    if(b.dataset.symbol)$('investmentCryptoSymbol').value=b.dataset.symbol;
+    toggleInvestmentRateFields();
+    $('investmentFormTitle')?.scrollIntoView({behavior:'smooth',block:'center'});
+    return;
+  }
   const item=investments.find(x=>x.id===id);
   if(!item)return;
   if(action==='edit')return editInvestment(id);
@@ -1813,7 +2054,21 @@ function validatePiridonaCommands(parsed){
       const type=cmd.type,mode=cmd.mode,period=cmd.period;
       if(!name||name.length>120)throw new Error(`${label}: name deve ter de 1 a 120 caracteres.`);
       if(!Number.isFinite(amount)||amount<=0)throw new Error(`${label}: amount deve ser maior que zero.`);
-      if(!['cdb','lci','lca','tesouro','poupanca','outro'].includes(type))throw new Error(`${label}: type inválido.`);
+      if(!['cdb','lci','lca','tesouro','poupanca','cripto','outro'].includes(type))throw new Error(`${label}: type inválido.`);
+      if(type==='cripto'){
+        const symbol=String(cmd.symbol||'BTC').trim().toUpperCase();
+        const buyPrice=Number(cmd.buyPrice);
+        let quantity=Number(cmd.quantity);
+        if(!/^[A-Z0-9]{2,10}$/.test(symbol))throw new Error(`${label}: symbol inválido (ex.: BTC).`);
+        if(!Number.isFinite(buyPrice)||buyPrice<=0)throw new Error(`${label}: buyPrice deve ser maior que zero.`);
+        if(!Number.isFinite(quantity)||quantity<=0)quantity=amount/buyPrice;
+        if(!validDate(cmd.date))throw new Error(`${label}: date inválida. Use AAAA-MM-DD.`);
+        const cid=randomId();
+        if(investmentIds.has(cid))throw new Error(`${label}: id gerado repetido. Tente novamente.`);
+        investmentIds.add(cid);
+        nextInvestments.push({id:cid,name,amount,type:'cripto',mode:'cripto',rate:0,period:'daily',date:cmd.date,maturity:null,active:true,movements:[],crypto:{symbol,quantity,buyPrice,broker:String(cmd.broker||'').trim().slice(0,60)},updatedAt:Date.now()});
+        descriptions.push(`Cadastrar cripto "${name}" — ${money(amount)} em ${cryptoQtyText(quantity,symbol)} a ${money(buyPrice)} em ${dateBR(cmd.date)}`);
+      }else{
       if(!['fixed','principal','cdi'].includes(mode))throw new Error(`${label}: mode deve ser fixed, principal ou cdi.`);
       if(!Number.isFinite(rate)||rate<0||rate>10000)throw new Error(`${label}: rate inválido.`);
       if(!['daily','weekly','monthly','annual'].includes(period))throw new Error(`${label}: period inválido.`);
@@ -1827,12 +2082,14 @@ function validatePiridonaCommands(parsed){
       investmentIds.add(id);
       nextInvestments.push({id,name,amount,type,mode:mode==='fixed'?'principal':mode,rate,period,date:cmd.date,maturity,active,movements:[],updatedAt:Date.now()});
       descriptions.push(`Cadastrar investimento "${name}" — ${money(amount)} em ${dateBR(cmd.date)}, ${rate}% ${mode==='cdi'?'do CDI':'do valor investido'}, apuração ${periodLabel(period)}`);
+      }
     }else if(action==='add_investment_movement'){
       const item=piridonaFindInvestment(nextInvestments,cmd,label);
       const kind=cmd.kind,value=Number(cmd.value);
       if(!['deposit','withdrawal'].includes(kind))throw new Error(`${label}: kind deve ser deposit (aporte) ou withdrawal (resgate).`);
       if(!Number.isFinite(value)||value<=0)throw new Error(`${label}: value deve ser maior que zero.`);
       if(!validDate(cmd.date))throw new Error(`${label}: date inválida. Use AAAA-MM-DD.`);
+      if(item.type==='cripto')throw new Error(`${label}: cripto não usa aporte/resgate; registre outra compra com add_investment type cripto.`);
       if(cmd.date<item.date||cmd.date>today())throw new Error(`${label}: date deve estar entre a aplicação e hoje.`);
       if(item.maturity&&cmd.date>item.maturity)throw new Error(`${label}: date ultrapassa o vencimento.`);
       if(kind==='withdrawal'&&value>investmentSummary(item,cmd.date).gross+0.000001)throw new Error(`${label}: o resgate não pode superar o saldo bruto disponível na data informada.`);
@@ -2104,6 +2361,10 @@ function bindEvents(){
   $('investmentSave')?.addEventListener('click',saveInvestment);
   $('investmentReset')?.addEventListener('click',resetInvestmentForm);
   $('investmentMode')?.addEventListener('change',toggleInvestmentRateFields);
+  $('investmentType')?.addEventListener('change',toggleInvestmentRateFields);
+  $('investmentAmount')?.addEventListener('input',()=>{if($('investmentType')?.value==='cripto')syncCryptoQuantity();});
+  $('investmentCryptoBuyPrice')?.addEventListener('input',syncCryptoQuantity);
+  $('investmentCryptoRetry')?.addEventListener('click',retryCryptoQuotes);
   toggleInvestmentRateFields();
   $('investmentList')?.addEventListener('click',handleInvestmentAction);
   $('investmentReportMonth')?.addEventListener('change',renderInvestmentReports);

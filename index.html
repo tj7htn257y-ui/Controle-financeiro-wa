@@ -15,7 +15,14 @@
   <title>Meu Controle Financeiro</title>
 
   <style>
-    /* v15.11: cartões genéricos/personalizados — seletor sem nomes
+    /* v15.12: cabeçalho limpo — sem linha de saldo previsto em
+       nenhuma aba; linha de pendente a pagar/a receber e quadros
+       Recebido/Pago só na aba Resumo. E
+       tipo de investimento Cripto na aba Investir (valor
+       investido + preço de compra, quantidade calculada, cotação
+       automática em BRL de fonte pública, sem CDI/IR de renda fixa;
+       demais telas e cálculos iguais à v15.11).
+       v15.11: cartões genéricos/personalizados — seletor sem nomes
        pessoais fixos; opções derivam dos lançamentos da conta, com
        campo para digitar o nome do próprio cartão.
        v15.10: prontidão Play Store — exclusão de conta em Ajustes, links de privacidade/exclusão; sem mudar cálculos nem telas existentes.
@@ -89,17 +96,22 @@
     }
     header.values-hidden .balance,
     header.values-hidden .stat strong,
-    header.values-hidden #pendingSummary,
-    header.values-hidden #previstoSummary { filter:blur(9px); }
+    header.values-hidden #pendingSummary { filter:blur(9px); }
     .stats { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
-    header .stats { margin-top:16px; }
+    /* v15.12: quadros Recebido/Pago do cabeçalho só na aba Resumo
+       (classe home-mode ligada no showTab); nas demais abas somem.
+       Os .stats de dentro das abas (ex.: previstos em Gastos)
+       não são afetados, pois a regra é só do header. */
+    header .stats { margin-top:16px; display:none; }
+    header.home-mode .stats { display:grid; }
     .stat { background:var(--panel2); border-radius:14px; padding:13px; }
     header .stat { background:rgba(255,255,255,.12); }
     header .stat .muted { color:#bfe3cf; }
     .stat strong { display:block; font-size:21px; margin-top:5px; }
     header .amount.in { color:#8ff0b8; }
     header .amount.out { color:#ffb3ab; }
-    #pendingSummary, #previstoSummary { color:#dff3e6; }
+    #pendingSummary { color:#dff3e6; display:none; }
+    header.home-mode #pendingSummary { display:block; }
     .top-actions { display:flex; gap:8px; flex:none; }
     .top-actions button {
       width:auto; min-height:38px; padding:7px 11px; border-radius:20px;
@@ -272,7 +284,7 @@
       nav, .top-actions, footer, button, .shortcuts-card { display:none !important; }
       #planning, #expenses, #add, #investments, #settings, #contasMes, #cartoes { display:none !important; }
       header { background:#fff; color:#000; }
-      header .muted, #pendingSummary, #previstoSummary { color:#444; }
+      header .muted, #pendingSummary { color:#444; }
       .card { border:1px solid #999; box-shadow:none; break-inside:avoid; }
       .amount.in, header .amount.in { color:#0a6b3a; }
       .amount.out, header .amount.out { color:#b00020; }
@@ -345,10 +357,9 @@
       border-radius:14px; padding:12px; line-height:1.5; margin:12px 0;
     }
 
-    /* v15.8: somente aba Gastos. No topo, as lacunas
-       Recebido/Pago somem nessa aba; os totais previstos do
-       mês selecionado ficam dentro da aba. */
-    header.expenses-mode .stats { display:none; }
+    /* v15.8/v15.12: os totais previstos do mês selecionado ficam
+       dentro da aba Gastos; os quadros Recebido/Pago do topo
+       ficam só no Resumo (regra header .stats acima). */
     /* v15.9: o input type=month do iOS Safari tem largura e
        alinhamento internos próprios e pode passar da largura do
        cartão, parecendo torto. Container em flex centralizado,
@@ -434,7 +445,7 @@
 
   <main id="app" class="hidden">
 
-    <header id="heroHeader">
+    <header id="heroHeader" class="home-mode">
       <div class="hero-top">
         <div>
           <h1>Meu Controle Financeiro</h1>
@@ -475,7 +486,6 @@
       </div>
 
       <p id="pendingSummary" class="muted"></p>
-      <p id="previstoSummary" class="muted previsto"></p>
       <p id="backupNotice" class="muted backup-notice hidden"></p>
       <button id="printSummaryBtn" class="secondary" type="button">Exportar resumo do mês (PDF)</button>
     </header>
@@ -807,9 +817,49 @@
           <option value="lca">LCA</option>
           <option value="tesouro">Tesouro Direto</option>
           <option value="poupanca">Poupança</option>
+          <option value="cripto">Cripto</option>
           <option value="outro">Outro</option>
         </select>
 
+        <div id="investmentCryptoFields" class="hidden">
+          <div class="formgrid">
+            <div>
+              <label for="investmentCryptoSymbol">Moeda (sigla)</label>
+              <input id="investmentCryptoSymbol" maxlength="10" value="BTC"
+                list="investmentCryptoSymbols" autocomplete="off"
+                style="text-transform:uppercase" placeholder="Ex.: BTC">
+              <datalist id="investmentCryptoSymbols">
+                <option value="BTC"></option>
+                <option value="ETH"></option>
+                <option value="SOL"></option>
+                <option value="XRP"></option>
+                <option value="ADA"></option>
+                <option value="DOGE"></option>
+                <option value="LTC"></option>
+                <option value="USDC"></option>
+              </datalist>
+            </div>
+            <div>
+              <label for="investmentCryptoBuyPrice">Preço de compra (R$ por unidade)</label>
+              <input id="investmentCryptoBuyPrice" type="number" min="0.00000001"
+                step="any" inputmode="decimal" placeholder="Ex.: 256785.56">
+            </div>
+          </div>
+          <div class="formgrid">
+            <div>
+              <label for="investmentCryptoQuantity">Quantidade</label>
+              <input id="investmentCryptoQuantity" type="number" min="0.00000001"
+                step="any" inputmode="decimal" placeholder="Calculada automaticamente">
+            </div>
+            <div>
+              <label for="investmentCryptoBroker">Corretora/local (opcional)</label>
+              <input id="investmentCryptoBroker" maxlength="60" placeholder="Ex.: corretora">
+            </div>
+          </div>
+          <small class="muted">Informe o valor investido e o preço que pagou: a quantidade é calculada automaticamente (você pode corrigir a quantidade se a corretora mostrar outro valor). Depois de salvar, o valor atual acompanha a cotação automática em reais. Sem CDI e sem IR de renda fixa.</small>
+        </div>
+
+        <div id="investmentRfFields">
         <label for="investmentMode">Forma de rendimento</label>
         <select id="investmentMode">
           <option value="" selected disabled>Selecione a forma de rendimento</option>
@@ -835,6 +885,7 @@
 
         <label for="investmentMaturity">Vencimento (opcional)</label>
         <input id="investmentMaturity" type="date">
+        </div>
 
         <button id="investmentSave" style="margin-top:14px">
           Cadastrar investimento
@@ -848,6 +899,8 @@
         <h2>Investimentos cadastrados</h2>
         <p id="investmentCdiStatus" class="muted hidden" role="status" aria-live="polite"></p>
         <button id="investmentCdiRetry" class="secondary hidden" type="button">Tentar atualizar CDI</button>
+        <p id="investmentCryptoStatus" class="muted hidden" role="status" aria-live="polite"></p>
+        <button id="investmentCryptoRetry" class="secondary hidden" type="button">Atualizar cotação cripto</button>
         <div id="investmentList"></div>
       </div>
 
@@ -982,7 +1035,7 @@
 
   </main>
 
-  <script src="./app.js?v=15.11"></script>
+  <script src="./app.js?v=15.12"></script>
 
 </body>
 </html>
