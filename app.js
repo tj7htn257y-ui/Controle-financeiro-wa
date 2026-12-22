@@ -1,7 +1,7 @@
 'use strict';
 
 /*
- * Meu Controle Financeiro — versão 15.12 (cabeçalho verde limpo, sem linha de saldo previsto em nenhuma aba e com a linha de pendente a pagar/a receber e os quadros Recebido/Pago somente na aba Resumo — e tipo de investimento Cripto: valor investido + preço de compra, quantidade calculada/editável, cotação automática em BRL de fonte pública sem chave com último valor guardado localmente, agrupamento por moeda com preço médio ponderado, sem CDI/apuração/IR de renda fixa; campos novos opcionais no cofre, login/sincronização inalterados; demais telas e cálculos iguais à 15.11 — cartões genéricos/personalizados: nenhum nome de cartão pessoal fixo no código; seletor e totais derivam dos cartões já presentes nos lançamentos da conta + opções genéricas + nome digitado pelo usuário, sem migração e sem renomear dados existentes; demais telas e cálculos iguais à 15.10 — prontidão Play Store: exclusão de conta em Ajustes com confirmação por senha + digitar EXCLUIR, links de privacidade/exclusão; cálculos e demais telas iguais à 15.9 — correção visual da centralização da pesquisa de mês na aba Gastos no iPhone/Safari; base 15.8: aba Gastos com Gasto previsto e Recebimento previsto do mês selecionado, sem as lacunas Recebido/Pago do topo nessa aba; demais abas e cálculos iguais à 15.7 — nome da assistente genérico com preferência local opcional, Glass Mode em todos os botões e destaque azul claro do botão selecionado; Resumo limpo: Contas por mês e Cartões em painéis próprios abertos pelos atalhos, com pesquisa de mês passado/futuro; visual clean verde da 15.5 e lógica igual à 15.4 — CDI BCB SGS 12, apuração sem composição dentro do período, IR regressivo, coerência capital/bruto/IR/líquido, ponte de comandos por voz, Contas por mês, parcelamento, contas fixas, previsto, vencimentos, separação por cartão de crédito, Resumo sem o card da meta de economia, Cartões com pesquisa de mês e cores dos lançamentos: pago em vermelho claro, recebido em azul claro)
+ * Meu Controle Financeiro — versão 15.13 (mensagens de cadastro corrigidas conforme a resposta real do Supabase: e-mail já cadastrado orienta entrar, sem mandar aguardar e-mail; cadastro novo aguardando confirmação orienta confirmar e olhar spam; sessão imediata entra direto; demais telas e cálculos iguais à 15.12 — cabeçalho verde limpo, sem linha de saldo previsto em nenhuma aba e com a linha de pendente a pagar/a receber e os quadros Recebido/Pago somente na aba Resumo — e tipo de investimento Cripto: valor investido + preço de compra, quantidade calculada/editável, cotação automática em BRL de fonte pública sem chave com último valor guardado localmente, agrupamento por moeda com preço médio ponderado, sem CDI/apuração/IR de renda fixa; campos novos opcionais no cofre, login/sincronização inalterados; demais telas e cálculos iguais à 15.11 — cartões genéricos/personalizados: nenhum nome de cartão pessoal fixo no código; seletor e totais derivam dos cartões já presentes nos lançamentos da conta + opções genéricas + nome digitado pelo usuário, sem migração e sem renomear dados existentes; demais telas e cálculos iguais à 15.10 — prontidão Play Store: exclusão de conta em Ajustes com confirmação por senha + digitar EXCLUIR, links de privacidade/exclusão; cálculos e demais telas iguais à 15.9 — correção visual da centralização da pesquisa de mês na aba Gastos no iPhone/Safari; base 15.8: aba Gastos com Gasto previsto e Recebimento previsto do mês selecionado, sem as lacunas Recebido/Pago do topo nessa aba; demais abas e cálculos iguais à 15.7 — nome da assistente genérico com preferência local opcional, Glass Mode em todos os botões e destaque azul claro do botão selecionado; Resumo limpo: Contas por mês e Cartões em painéis próprios abertos pelos atalhos, com pesquisa de mês passado/futuro; visual clean verde da 15.5 e lógica igual à 15.4 — CDI BCB SGS 12, apuração sem composição dentro do período, IR regressivo, coerência capital/bruto/IR/líquido, ponte de comandos por voz, Contas por mês, parcelamento, contas fixas, previsto, vencimentos, separação por cartão de crédito, Resumo sem o card da meta de economia, Cartões com pesquisa de mês e cores dos lançamentos: pago em vermelho claro, recebido em azul claro)
  * Supabase Auth + cofre criptografado + IndexedDB + sincronização Realtime.
  *
  * Compatibilidade do cofre:
@@ -642,6 +642,41 @@ async function saveLocalVault(salt,encrypted,ownerId=currentUser?.id||null){
   await dbSetMany({meta,data:encrypted});
 }
 
+/* v15.13: classifica a resposta do signUp do Supabase.
+   - 'session': conta pronta, já entra (confirmação desligada).
+   - 'already': e-mail já cadastrado e confirmado. Com a confirmação de
+     e-mail ligada, o Supabase NÃO devolve erro nem envia e-mail: devolve
+     um usuário disfarçado, sem sessão e com identities vazia (proteção
+     anti-enumeração). Mandar aguardar e-mail aqui é o erro corrigido.
+   - 'confirm': cadastro novo (ou conta ainda não confirmada, caso em que
+     o Supabase reenvia a confirmação) aguardando o link do e-mail.
+     identities ausente não é o mesmo que vazia: só a lista vazia
+     explícita indica e-mail já cadastrado. */
+function signupOutcome(data){
+  if(data?.session)return 'session';
+  const identities=data?.user?.identities;
+  if(Array.isArray(identities)&&identities.length===0)return 'already';
+  if(data?.user)return 'confirm';
+  return 'unknown';
+}
+const MSG_EMAIL_JA_CADASTRADO='Este e-mail já tem conta. Toque em Entrar na minha conta com sua senha.';
+/* Traduz erros do Supabase Auth para pt-BR curto, sem detalhe técnico. */
+function friendlyAuthError(error,context='criar'){
+  const code=String(error?.code||'').toLowerCase();
+  const msg=String(error?.message||error||'').toLowerCase();
+  if(code==='user_already_exists'||code==='email_exists'||msg.includes('already registered')||msg.includes('already exists'))return MSG_EMAIL_JA_CADASTRADO;
+  if(code==='email_not_confirmed'||msg.includes('email not confirmed'))return 'Confirme seu e-mail antes de entrar: abra o link de confirmação recebido e tente de novo. Se não encontrar, olhe o spam/lixo eletrônico.';
+  if(code==='invalid_credentials'||msg.includes('invalid login credentials'))return 'E-mail ou senha incorretos. Confira e tente de novo.';
+  if(code.includes('rate_limit')||msg.includes('rate limit')||msg.includes('too many'))return 'Muitas tentativas em pouco tempo. Aguarde alguns minutos e tente de novo.';
+  if(code==='weak_password'||msg.includes('password should')||msg.includes('weak password'))return 'A senha não foi aceita. Use uma senha mais forte, com pelo menos 8 caracteres.';
+  if(code.includes('email')&&code.includes('invalid')||msg.includes('invalid email')||msg.includes('unable to validate email'))return 'Informe um e-mail válido.';
+  if(code==='signup_disabled'||msg.includes('signups not allowed'))return 'O cadastro de novas contas está indisponível no momento.';
+  if(msg.includes('fetch')||msg.includes('network')||msg.includes('failed to load'))return 'Sem conexão com o servidor. Confira sua internet e tente de novo.';
+  return context==='entrar'
+    ? 'Não foi possível entrar agora. Confira os dados e tente de novo.'
+    : 'Não foi possível criar a conta agora. Confira os dados e tente de novo.';
+}
+
 /* Login / cadastro / migração */
 async function createAccount(){
   const email=$('email')?.value.trim()||'';
@@ -660,11 +695,19 @@ async function createAccount(){
   }
 
   const {data,error}=await supabaseClient.auth.signUp({email,password});
-  if(error)throw error;
-  if(!data.session){
-    showMessage('Conta criada. Confirme o e-mail recebido e depois entre com o mesmo e-mail e senha. Seus dados locais permanecem neste aparelho.');
+  if(error){
+    const friendly=friendlyAuthError(error,'criar');
+    if(friendly===MSG_EMAIL_JA_CADASTRADO){showMessage(friendly);return;}
+    throw new Error(friendly);
+  }
+  const outcome=signupOutcome(data);
+  if(outcome==='already'){showMessage(MSG_EMAIL_JA_CADASTRADO);return;}
+  if(outcome==='confirm'){
+    showMessage('Cadastro iniciado, mas a conta ainda não está ativa. Enviamos um e-mail de confirmação: abra o link recebido para ativar a conta e depois entre com o mesmo e-mail e senha. Se não encontrar, olhe o spam/lixo eletrônico. Seus dados locais permanecem neste aparelho.');
     return;
   }
+  if(outcome!=='session'||!data.user)throw new Error('Não foi possível concluir o cadastro agora. Tente entrar com seu e-mail e senha ou tente de novo em alguns minutos.');
+  showMessage('Conta criada. Entrando...');
   currentUser=data.user;
   try{
     verifyLocalVaultOwner(local,currentUser?.id);
@@ -704,7 +747,7 @@ async function login(){
   if(!email||!password)throw new Error('Informe e-mail e senha.');
   await initSupabase();
   const {data,error}=await supabaseClient.auth.signInWithPassword({email,password});
-  if(error)throw error;
+  if(error)throw new Error(friendlyAuthError(error,'entrar'));
   const local=await localVaultInfo();
   currentUser=data.user;
   try{
