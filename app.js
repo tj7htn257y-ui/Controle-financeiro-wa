@@ -1,7 +1,7 @@
 'use strict';
 
 /*
- * Meu Controle Financeiro — versão 15.15 (aba Investir renomeada para Investimentos na barra de abas e no atalho do Resumo, com largura extra para essa aba na navegação inferior; mensagem de sucesso da sincronização enxuta: somente “Sincronização concluída”; demais telas e cálculos iguais à 15.13 — mensagens de cadastro corrigidas conforme a resposta real do Supabase: e-mail já cadastrado orienta entrar, sem mandar aguardar e-mail; cadastro novo aguardando confirmação orienta confirmar e olhar spam; sessão imediata entra direto; demais telas e cálculos iguais à 15.12 — cabeçalho verde limpo, sem linha de saldo previsto em nenhuma aba e com a linha de pendente a pagar/a receber e os quadros Recebido/Pago somente na aba Resumo — e tipo de investimento Cripto: valor investido + preço de compra, quantidade calculada/editável, cotação automática em BRL de fonte pública sem chave com último valor guardado localmente, agrupamento por moeda com preço médio ponderado, sem CDI/apuração/IR de renda fixa; campos novos opcionais no cofre, login/sincronização inalterados; demais telas e cálculos iguais à 15.11 — cartões genéricos/personalizados: nenhum nome de cartão pessoal fixo no código; seletor e totais derivam dos cartões já presentes nos lançamentos da conta + opções genéricas + nome digitado pelo usuário, sem migração e sem renomear dados existentes; demais telas e cálculos iguais à 15.10 — prontidão Play Store: exclusão de conta em Ajustes com confirmação por senha + digitar EXCLUIR, links de privacidade/exclusão; cálculos e demais telas iguais à 15.9 — correção visual da centralização da pesquisa de mês na aba Gastos no iPhone/Safari; base 15.8: aba Gastos com Gasto previsto e Recebimento previsto do mês selecionado, sem as lacunas Recebido/Pago do topo nessa aba; demais abas e cálculos iguais à 15.7 — nome da assistente genérico com preferência local opcional, Glass Mode em todos os botões e destaque azul claro do botão selecionado; Resumo limpo: Contas por mês e Cartões em painéis próprios abertos pelos atalhos, com pesquisa de mês passado/futuro; visual clean verde da 15.5 e lógica igual à 15.4 — CDI BCB SGS 12, apuração sem composição dentro do período, IR regressivo, coerência capital/bruto/IR/líquido, ponte de comandos por voz, Contas por mês, parcelamento, contas fixas, previsto, vencimentos, separação por cartão de crédito, Resumo sem o card da meta de economia, Cartões com pesquisa de mês e cores dos lançamentos: pago em vermelho claro, recebido em azul claro)
+ * Meu Controle Financeiro — versão 15.16 (rodapé exato no final da primeira página e nas páginas Privacidade/Excluir conta, com links clicáveis; exclusão de conta com confirmação forte — senha revalidada + digitar EXCLUIR + confirmação — e mensagem final honesta: só afirma que o login foi excluído quando a função delete_my_account do Supabase confirma; sem ela, avisa que dados da nuvem e do aparelho foram apagados e a sessão encerrada, mas o login ainda pode existir até a remoção definitiva pedida por e-mail; cálculos, dados, login e sincronização inalterados; base 15.15 — aba Investir renomeada para Investimentos na barra de abas e no atalho do Resumo, com largura extra para essa aba na navegação inferior; mensagem de sucesso da sincronização enxuta: somente “Sincronização concluída”; demais telas e cálculos iguais à 15.13 — mensagens de cadastro corrigidas conforme a resposta real do Supabase: e-mail já cadastrado orienta entrar, sem mandar aguardar e-mail; cadastro novo aguardando confirmação orienta confirmar e olhar spam; sessão imediata entra direto; demais telas e cálculos iguais à 15.12 — cabeçalho verde limpo, sem linha de saldo previsto em nenhuma aba e com a linha de pendente a pagar/a receber e os quadros Recebido/Pago somente na aba Resumo — e tipo de investimento Cripto: valor investido + preço de compra, quantidade calculada/editável, cotação automática em BRL de fonte pública sem chave com último valor guardado localmente, agrupamento por moeda com preço médio ponderado, sem CDI/apuração/IR de renda fixa; campos novos opcionais no cofre, login/sincronização inalterados; demais telas e cálculos iguais à 15.11 — cartões genéricos/personalizados: nenhum nome de cartão pessoal fixo no código; seletor e totais derivam dos cartões já presentes nos lançamentos da conta + opções genéricas + nome digitado pelo usuário, sem migração e sem renomear dados existentes; demais telas e cálculos iguais à 15.10 — prontidão Play Store: exclusão de conta em Ajustes com confirmação por senha + digitar EXCLUIR, links de privacidade/exclusão; cálculos e demais telas iguais à 15.9 — correção visual da centralização da pesquisa de mês na aba Gastos no iPhone/Safari; base 15.8: aba Gastos com Gasto previsto e Recebimento previsto do mês selecionado, sem as lacunas Recebido/Pago do topo nessa aba; demais abas e cálculos iguais à 15.7 — nome da assistente genérico com preferência local opcional, Glass Mode em todos os botões e destaque azul claro do botão selecionado; Resumo limpo: Contas por mês e Cartões em painéis próprios abertos pelos atalhos, com pesquisa de mês passado/futuro; visual clean verde da 15.5 e lógica igual à 15.4 — CDI BCB SGS 12, apuração sem composição dentro do período, IR regressivo, coerência capital/bruto/IR/líquido, ponte de comandos por voz, Contas por mês, parcelamento, contas fixas, previsto, vencimentos, separação por cartão de crédito, Resumo sem o card da meta de economia, Cartões com pesquisa de mês e cores dos lançamentos: pago em vermelho claro, recebido em azul claro)
  * Supabase Auth + cofre criptografado + IndexedDB + sincronização Realtime.
  *
  * Compatibilidade do cofre:
@@ -2306,18 +2306,21 @@ async function saveGoal(){
    Apaga o cofre da nuvem (financial_vaults) e os dados locais.
    Se o projeto Supabase tiver a função delete_my_account (ver instruções
    do desenvolvedor), ela apaga também o login (auth.users); sem ela,
-   os dados são apagados e a sessão encerrada pelo cliente. */
+   os dados são apagados e a sessão encerrada pelo cliente, e a
+   mensagem final diz isso com clareza, sem afirmar que o login sumiu. */
 async function deleteAccount(){
   const msg=$('deleteAccountMsg');
   const say=t=>{if(msg)msg.textContent=t;};
   const typed=($('deleteAccountConfirm')?.value||'').trim();
   const password=$('deleteAccountPass')?.value||'';
   if(typed!=='EXCLUIR'){say('Digite EXCLUIR, em letras maiúsculas, para confirmar.');return;}
+  if(!password){say('Digite sua senha para confirmar a exclusão.');return;}
   if(!confirm('Excluir sua conta e apagar todos os seus dados da nuvem e deste aparelho? Isso não tem volta.'))return;
+  let cloudAccount=false,loginDeleted=false;
   const btn=$('deleteAccountBtn'); if(btn)btn.disabled=true;
   try{
     if(currentUser){
-      if(!password)throw new Error('Digite sua senha para confirmar a exclusão.');
+      cloudAccount=true;
       await initSupabase();
       /* Revalida a senha e garante que é a mesma conta aberta. */
       const {data:reauth,error:reauthError}=await supabaseClient.auth
@@ -2329,7 +2332,6 @@ async function deleteAccount(){
       try{await writeQueue;}catch(_){}
       if(realtimeChannel){try{await supabaseClient.removeChannel(realtimeChannel);}catch(_){} realtimeChannel=null;}
       /* 1) Tenta a função do servidor que apaga dados + login. */
-      let loginDeleted=false;
       try{
         const {error:rpcError}=await supabaseClient.rpc('delete_my_account');
         if(!rpcError)loginDeleted=true;
@@ -2349,7 +2351,6 @@ async function deleteAccount(){
       /* Modo somente neste aparelho: confere a senha do cofre local. */
       const local=await localVaultInfo();
       if(local.exists){
-        if(!password)throw new Error('Digite sua senha para confirmar a exclusão.');
         try{
           const key=await deriveKey(password,local.meta.salt);
           await decryptData(local.blob,key);
@@ -2365,8 +2366,13 @@ async function deleteAccount(){
     if($('deleteAccountConfirm'))$('deleteAccountConfirm').value='';
     $('app')?.classList.add('hidden');$('lock')?.classList.remove('hidden');
     if($('pass'))$('pass').value='';
-    showMessage('Sua conta e seus dados foram excluídos. Obrigado por usar o Meu Controle Financeiro.');
-    setStatus('Conta excluída.');
+    if(cloudAccount&&!loginDeleted){
+      showMessage('Seus dados da nuvem e deste aparelho foram apagados e a sessão foi encerrada. O login (e-mail e senha) ainda pode existir no provedor, porque a remoção do login depende de uma função no servidor que ainda não confirmou a exclusão. Para remover o login de vez, peça pela página Excluir conta. Obrigado por usar o Meu Controle Financeiro.');
+      setStatus('Dados excluídos; login pendente de remoção definitiva.');
+    }else{
+      showMessage('Sua conta e seus dados foram excluídos. Obrigado por usar o Meu Controle Financeiro.');
+      setStatus('Conta excluída.');
+    }
   }catch(error){
     say(error.message||'Não foi possível excluir a conta.');
     alert(error.message||'Não foi possível excluir a conta.');

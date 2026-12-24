@@ -15,7 +15,13 @@
   <title>Meu Controle Financeiro</title>
 
   <style>
-    /* v15.12: cabeçalho limpo — sem linha de saldo previsto em
+    /* v15.16: rodapé no final da primeira página (visível já na tela
+       inicial, fora do <main> que fica oculto até entrar) e também no
+       final do aplicativo aberto; texto exato pedido pelo Wandre, com
+       links clicáveis de Privacidade e Excluir conta. Exclusão de
+       conta honesta quanto ao login Supabase (ver app.js). Sem mudar
+       cálculos, dados, login ou sincronização.
+       v15.12: cabeçalho limpo — sem linha de saldo previsto em
        nenhuma aba; linha de pendente a pagar/a receber e quadros
        Recebido/Pago só na aba Resumo. E
        tipo de investimento Cripto na aba Investimentos (valor
@@ -246,7 +252,8 @@
     }
     nav button.active .nav-ico { filter:none; opacity:1; }
 
-    footer { text-align:center; color:var(--muted); font-size:11px; padding:22px; }
+    footer { text-align:center; color:var(--muted); font-size:11px; line-height:1.6; padding:22px 16px; max-width:720px; margin:0 auto; }
+    footer a { color:inherit; }
     progress { width:100%; height:9px; accent-color:var(--green); margin-top:8px; }
     .amount.in { color:var(--green); }
     .amount.out { color:var(--red); }
@@ -999,9 +1006,13 @@
       <div class="card">
         <h2>Excluir minha conta</h2>
         <p class="muted">
-          Exclui sua conta e apaga de verdade seus dados da nuvem
-          e deste aparelho. Isso não tem volta: exporte um backup antes
-          se quiser guardar alguma coisa.
+          Apaga de verdade seus dados da nuvem e deste aparelho e
+          encerra a sessão. Isso não tem volta: exporte um backup antes
+          se quiser guardar alguma coisa. A remoção também do login
+          (e-mail e senha) depende de uma função no servidor: se ela
+          ainda não estiver ativa, o aplicativo avisa ao final e a
+          exclusão definitiva do login pode ser pedida pela página
+          Excluir conta.
         </p>
         <label for="deleteAccountPass">Sua senha</label>
         <input id="deleteAccountPass" type="password" autocomplete="current-password"
@@ -1029,13 +1040,11 @@
       </div>
     </section>
 
-    <footer>
-      Meu Controle Financeiro · Desenvolvido e mantido por Wandré Verdelho dos Santos · Dados criptografados · <a href="./privacidade.html">Privacidade</a> · <a href="./excluir-conta.html">Excluir conta</a>
-    </footer>
-
   </main>
 
-  <script src="./app.js?v=15.15"></script>
+  <footer>Desenvolvido e mantido por Wandré Verdelho dos Santos · Dados criptografados · <a href="./privacidade.html">Privacidade</a> · <a href="./excluir-conta.html">Excluir conta</a></footer>
+
+  <script src="./app.js?v=15.16"></script>
 
 </body>
 </html>
