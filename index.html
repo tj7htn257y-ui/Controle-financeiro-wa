@@ -15,7 +15,17 @@
   <title>Meu Controle Financeiro</title>
 
   <style>
-    /* v15.17: rodapé completo exato no final de TODAS as telas do app
+    /* v15.18: saudação no topo somente com o aplicativo aberto
+       ("Bem-vindo, [nome]"): nome do perfil da conta Supabase
+       quando existir; senão, campo simples uma vez, salvo só
+       neste aparelho e vinculado ao uid/e-mail da conta (modo
+       local usa o uid do cofre vinculado ou chave local própria),
+       sem misturar contas e sem mostrar nome na tela de login;
+       ao sair, a saudação some da tela. Nome também pode ser
+       informado/alterado em Ajustes. Dados, cálculos CDI,
+       rodapé completo, exclusão e versão pública genérica
+       preservados.
+       v15.17: rodapé completo exato no final de TODAS as telas do app
        (login, Resumo, Contas por mês, Cartões, Planejar, Gastos,
        Lançar, Investimentos e Ajustes), com Privacidade e Excluir
        conta clicáveis; na impressão/PDF do resumo vai somente
@@ -90,6 +100,20 @@
     }
     .hero-top { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; }
     .hero-top .muted { color:#bfe3cf; }
+    /* v15.18: saudação no topo, só com o aplicativo aberto. */
+    #welcomeLabel { font-size:21px; font-weight:800; line-height:1.25; margin-bottom:3px; overflow-wrap:anywhere; }
+    .welcome-name-form {
+      margin-top:14px; padding:13px; border-radius:16px;
+      background:rgba(255,255,255,.12);
+      border:1px solid rgba(255,255,255,.28);
+    }
+    .welcome-name-form label { color:#dff3e6; margin:0 0 5px; font-weight:650; }
+    .welcome-name-form .muted { color:#bfe3cf; margin:0 0 10px; line-height:1.45; }
+    .welcome-name-row { display:flex; flex-wrap:wrap; gap:8px; }
+    .welcome-name-row input { flex:1 1 180px; width:auto; background:#fff; }
+    .welcome-name-row button { width:auto; min-height:48px; padding:10px 15px; border-radius:13px; }
+    #welcomeNameMsg { margin:9px 0 0; }
+    #welcomeNameMsg:empty { display:none; }
     #monthLabel { text-transform:capitalize; margin-top:3px; }
     #cloudLabel, #syncStatus { color:#9fd3b4; font-size:12px; margin-top:2px; }
     .hero-balance-label { color:#bfe3cf; font-size:13px; margin-top:20px; }
@@ -292,7 +316,7 @@
 
     @media print {
       body { background:#fff; color:#000; padding:0; }
-      nav, .top-actions, footer.app-footer, button, .shortcuts-card { display:none !important; }
+      nav, .top-actions, footer.app-footer, button, .shortcuts-card, #welcomeLabel, #welcomeNameForm { display:none !important; }
       footer.print-footer { display:block; text-align:center; color:#444; font-size:11px; padding:18px 16px; }
       #planning, #expenses, #add, #investments, #settings, #contasMes, #cartoes { display:none !important; }
       header { background:#fff; color:#000; }
@@ -461,6 +485,7 @@
     <header id="heroHeader" class="home-mode">
       <div class="hero-top">
         <div>
+          <div id="welcomeLabel" class="hidden" aria-live="polite"></div>
           <h1>Meu Controle Financeiro</h1>
           <div class="muted" id="monthLabel"></div>
           <div class="muted" id="cloudLabel"></div>
@@ -478,6 +503,17 @@
             Sair
           </button>
         </div>
+      </div>
+
+      <div id="welcomeNameForm" class="welcome-name-form hidden">
+        <label for="welcomeNameInput">Qual é o seu nome?</label>
+        <p class="muted">Informe uma vez para o aplicativo mostrar “Bem-vindo, [seu nome]” no topo. O nome fica salvo somente neste aparelho, vinculado à sua conta, e some da tela ao sair. Você pode alterar depois em Ajustes.</p>
+        <div class="welcome-name-row">
+          <input id="welcomeNameInput" type="text" maxlength="60" autocomplete="name" placeholder="Seu nome">
+          <button id="welcomeNameSaveBtn" type="button">Salvar nome</button>
+          <button id="welcomeNameSkipBtn" class="secondary" type="button">Agora não</button>
+        </div>
+        <p id="welcomeNameMsg" class="muted" role="status" aria-live="polite"></p>
       </div>
 
       <div class="hero-balance-label">Saldo realizado do mês</div>
@@ -943,6 +979,22 @@
       </div>
 
       <div class="card">
+        <h2>Seu nome</h2>
+        <p class="muted" id="profileNameNote">
+          Informe seu nome para aparecer no topo como “Bem-vindo, [nome]”
+          somente com o aplicativo aberto na sua conta. O nome fica salvo
+          neste aparelho, vinculado à sua conta, e some da tela ao sair.
+        </p>
+        <label for="profileNameInput">Nome exibido no topo</label>
+        <input id="profileNameInput" type="text" maxlength="60" autocomplete="name"
+          placeholder="Seu nome">
+        <button id="profileNameSaveBtn" class="secondary" type="button" style="margin-top:10px">
+          Salvar nome
+        </button>
+        <p id="profileNameMsg" class="muted" role="status" aria-live="polite"></p>
+      </div>
+
+      <div class="card">
         <h2>Segurança e backup</h2>
         <p class="muted">
           O backup é exportado criptografado.
@@ -1058,7 +1110,7 @@
 
   <footer class="print-footer">Desenvolvido e mantido por Wandré Verdelho dos Santos</footer>
 
-  <script src="./app.js?v=15.17"></script>
+  <script src="./app.js?v=15.18"></script>
 
 </body>
 </html>

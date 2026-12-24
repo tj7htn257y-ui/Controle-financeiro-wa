@@ -1,7 +1,7 @@
 'use strict';
 
 /*
- * Meu Controle Financeiro — versão 15.17 (rodapé completo exato no final de todas as telas do app — login, Resumo, Contas por mês, Cartões, Planejar, Gastos, Lançar, Investimentos, Ajustes — e nas páginas Privacidade/Excluir conta, com links clicáveis; impressão/PDF do resumo somente com o crédito curto do desenvolvedor; base 15.16 — rodapé na primeira página; exclusão de conta com confirmação forte — senha revalidada + digitar EXCLUIR + confirmação — e mensagem final honesta: só afirma que o login foi excluído quando a função delete_my_account do Supabase confirma; sem ela, avisa que dados da nuvem e do aparelho foram apagados e a sessão encerrada, mas o login ainda pode existir até a remoção definitiva pedida por e-mail; cálculos, dados, login e sincronização inalterados; base 15.15 — aba Investir renomeada para Investimentos na barra de abas e no atalho do Resumo, com largura extra para essa aba na navegação inferior; mensagem de sucesso da sincronização enxuta: somente “Sincronização concluída”; demais telas e cálculos iguais à 15.13 — mensagens de cadastro corrigidas conforme a resposta real do Supabase: e-mail já cadastrado orienta entrar, sem mandar aguardar e-mail; cadastro novo aguardando confirmação orienta confirmar e olhar spam; sessão imediata entra direto; demais telas e cálculos iguais à 15.12 — cabeçalho verde limpo, sem linha de saldo previsto em nenhuma aba e com a linha de pendente a pagar/a receber e os quadros Recebido/Pago somente na aba Resumo — e tipo de investimento Cripto: valor investido + preço de compra, quantidade calculada/editável, cotação automática em BRL de fonte pública sem chave com último valor guardado localmente, agrupamento por moeda com preço médio ponderado, sem CDI/apuração/IR de renda fixa; campos novos opcionais no cofre, login/sincronização inalterados; demais telas e cálculos iguais à 15.11 — cartões genéricos/personalizados: nenhum nome de cartão pessoal fixo no código; seletor e totais derivam dos cartões já presentes nos lançamentos da conta + opções genéricas + nome digitado pelo usuário, sem migração e sem renomear dados existentes; demais telas e cálculos iguais à 15.10 — prontidão Play Store: exclusão de conta em Ajustes com confirmação por senha + digitar EXCLUIR, links de privacidade/exclusão; cálculos e demais telas iguais à 15.9 — correção visual da centralização da pesquisa de mês na aba Gastos no iPhone/Safari; base 15.8: aba Gastos com Gasto previsto e Recebimento previsto do mês selecionado, sem as lacunas Recebido/Pago do topo nessa aba; demais abas e cálculos iguais à 15.7 — nome da assistente genérico com preferência local opcional, Glass Mode em todos os botões e destaque azul claro do botão selecionado; Resumo limpo: Contas por mês e Cartões em painéis próprios abertos pelos atalhos, com pesquisa de mês passado/futuro; visual clean verde da 15.5 e lógica igual à 15.4 — CDI BCB SGS 12, apuração sem composição dentro do período, IR regressivo, coerência capital/bruto/IR/líquido, ponte de comandos por voz, Contas por mês, parcelamento, contas fixas, previsto, vencimentos, separação por cartão de crédito, Resumo sem o card da meta de economia, Cartões com pesquisa de mês e cores dos lançamentos: pago em vermelho claro, recebido em azul claro)
+ * Meu Controle Financeiro — versão 15.18 (saudação no topo somente com o aplicativo aberto — "Bem-vindo, [nome]": nome do perfil da conta Supabase (user_metadata/identities) quando existir; senão, campo simples uma vez no topo, salvo só neste aparelho em chave vinculada ao uid da conta (e-mail só como reserva sem uid; modo local usa o uid do cofre vinculado ou chave local própria), sem misturar contas, sem mostrar nome na tela de login e escondendo/limpando a saudação ao sair ou excluir; "Agora não" não pergunta de novo no topo e o nome pode ser informado/alterado em Ajustes; dados, cálculos CDI, sincronização, rodapé completo em todas as telas, exclusão de conta e versão pública genérica preservados; base 15.17 — rodapé completo exato no final de todas as telas do app — login, Resumo, Contas por mês, Cartões, Planejar, Gastos, Lançar, Investimentos, Ajustes — e nas páginas Privacidade/Excluir conta, com links clicáveis; impressão/PDF do resumo somente com o crédito curto do desenvolvedor; base 15.16 — rodapé na primeira página; exclusão de conta com confirmação forte — senha revalidada + digitar EXCLUIR + confirmação — e mensagem final honesta: só afirma que o login foi excluído quando a função delete_my_account do Supabase confirma; sem ela, avisa que dados da nuvem e do aparelho foram apagados e a sessão encerrada, mas o login ainda pode existir até a remoção definitiva pedida por e-mail; cálculos, dados, login e sincronização inalterados; base 15.15 — aba Investir renomeada para Investimentos na barra de abas e no atalho do Resumo, com largura extra para essa aba na navegação inferior; mensagem de sucesso da sincronização enxuta: somente “Sincronização concluída”; demais telas e cálculos iguais à 15.13 — mensagens de cadastro corrigidas conforme a resposta real do Supabase: e-mail já cadastrado orienta entrar, sem mandar aguardar e-mail; cadastro novo aguardando confirmação orienta confirmar e olhar spam; sessão imediata entra direto; demais telas e cálculos iguais à 15.12 — cabeçalho verde limpo, sem linha de saldo previsto em nenhuma aba e com a linha de pendente a pagar/a receber e os quadros Recebido/Pago somente na aba Resumo — e tipo de investimento Cripto: valor investido + preço de compra, quantidade calculada/editável, cotação automática em BRL de fonte pública sem chave com último valor guardado localmente, agrupamento por moeda com preço médio ponderado, sem CDI/apuração/IR de renda fixa; campos novos opcionais no cofre, login/sincronização inalterados; demais telas e cálculos iguais à 15.11 — cartões genéricos/personalizados: nenhum nome de cartão pessoal fixo no código; seletor e totais derivam dos cartões já presentes nos lançamentos da conta + opções genéricas + nome digitado pelo usuário, sem migração e sem renomear dados existentes; demais telas e cálculos iguais à 15.10 — prontidão Play Store: exclusão de conta em Ajustes com confirmação por senha + digitar EXCLUIR, links de privacidade/exclusão; cálculos e demais telas iguais à 15.9 — correção visual da centralização da pesquisa de mês na aba Gastos no iPhone/Safari; base 15.8: aba Gastos com Gasto previsto e Recebimento previsto do mês selecionado, sem as lacunas Recebido/Pago do topo nessa aba; demais abas e cálculos iguais à 15.7 — nome da assistente genérico com preferência local opcional, Glass Mode em todos os botões e destaque azul claro do botão selecionado; Resumo limpo: Contas por mês e Cartões em painéis próprios abertos pelos atalhos, com pesquisa de mês passado/futuro; visual clean verde da 15.5 e lógica igual à 15.4 — CDI BCB SGS 12, apuração sem composição dentro do período, IR regressivo, coerência capital/bruto/IR/líquido, ponte de comandos por voz, Contas por mês, parcelamento, contas fixas, previsto, vencimentos, separação por cartão de crédito, Resumo sem o card da meta de economia, Cartões com pesquisa de mês e cores dos lançamentos: pago em vermelho claro, recebido em azul claro)
  * Supabase Auth + cofre criptografado + IndexedDB + sincronização Realtime.
  *
  * Compatibilidade do cofre:
@@ -99,6 +99,11 @@ const decoder = new TextDecoder('utf-8',{fatal:true});
 
 let supabaseClient = null;
 let currentUser = null;
+/* v15.18: saudação no topo só com o cofre aberto (appUnlocked).
+   currentLocalOwnerId guarda o uid dono do cofre quando ele é
+   aberto no modo local, para a saudação usar a mesma conta. */
+let appUnlocked = false;
+let currentLocalOwnerId = null;
 let realtimeChannel = null;
 let cryptoKey = null;
 let records = [];
@@ -714,7 +719,7 @@ async function createAccount(){
     await initializeCloudVault(password,localData,local);
     await finishLogin();
   }catch(error){
-    currentUser=null;cryptoKey=null;
+    currentUser=null;cryptoKey=null;appUnlocked=false;currentLocalOwnerId=null;hideWelcome();
     try{await supabaseClient.auth.signOut();}catch(_){}
     throw error;
   }
@@ -737,7 +742,7 @@ async function offlineLogin(){
     const encrypted=await encryptData(decoded,key);
     await saveLocalVault(salt,encrypted);
   }
-  currentUser=null;cryptoKey=key;applyVault(decoded);
+  currentUser=null;currentLocalOwnerId=local.ownerId||null;cryptoKey=key;applyVault(decoded);
   $('pass').value='';showMessage('');openApp();
   setStatus(local.exists?'Modo local: alterações ficam neste aparelho até entrar novamente na conta com internet.':'Cofre local criado e protegido por senha. Os dados ficam somente neste aparelho até você entrar em uma conta.');
 }
@@ -762,7 +767,7 @@ async function login(){
     await initializeCloudVault(password,localData,local);
     await finishLogin();
   }catch(error){
-    currentUser=null;cryptoKey=null;
+    currentUser=null;cryptoKey=null;appUnlocked=false;currentLocalOwnerId=null;hideWelcome();
     try{await supabaseClient.auth.signOut();}catch(_){}
     throw error;
   }
@@ -802,6 +807,11 @@ async function finishLogin(){
   showMessage('');
   await subscribeRealtime();
   if($('email'))$('email').value=currentUser?.email||'';
+  currentLocalOwnerId=null;
+  /* A saudação só é resolvida com o cofre aberto; a migração do
+     nome local usa a identidade da conta já autenticada. */
+  appUnlocked=true;
+  migrateLocalWelcomeNameToAccount();
   openApp();
   setStatus('Conta conectada. Cofre carregado e sincronizado.');
 }
@@ -872,9 +882,187 @@ async function syncNow(){
   await syncFromCloud();
 }
 
+/* v15.18: saudação "Bem-vindo, [nome]" no topo, somente com o
+   aplicativo aberto na conta/cofre.
+   - Prioridade: nome salvo no perfil da conta Supabase
+     (user_metadata ou identity_data das identities), se existir.
+   - Sem nome no perfil: campo simples uma vez no topo; o nome
+     informado fica salvo só neste aparelho (localStorage), em
+     chave vinculada ao uid da conta (e-mail somente como reserva
+     se não houver uid). Contas diferentes têm chaves diferentes:
+     o nome de uma conta nunca aparece em outra.
+   - Modo somente neste aparelho: se o cofre local já é vinculado
+     a uma conta, usa o uid dessa conta (mesmo nome do login);
+     cofre puramente local usa uma chave local própria.
+   - Sem login/cofre aberto, nada é mostrado: a saudação e os
+     campos de nome são escondidos e limpos ao sair, ao excluir
+     a conta e na abertura do aplicativo (tela de login).
+   - "Agora não" grava a dispensa na mesma chave da conta para
+     não perguntar de novo no topo; em Ajustes dá para informar,
+     alterar ou remover o nome local quando quiser.
+   O nome não vai para o cofre, não sincroniza e não altera
+   dados, cálculos nem a sincronização. */
+const WELCOME_NAME_PREFIX='mcf-welcome-name:';
+const WELCOME_DISMISSED_PREFIX='mcf-welcome-name-dismissed:';
+const WELCOME_LOCAL_IDENTITY='local-vault';
+const MAX_WELCOME_NAME=60;
+function cleanWelcomeName(value){
+  if(typeof value!=='string')return '';
+  return value.replace(/\s+/g,' ').trim().slice(0,MAX_WELCOME_NAME);
+}
+function welcomeIdentity(){
+  if(!appUnlocked)return null;
+  if(currentUser?.id)return `uid:${currentUser.id}`;
+  if(typeof currentUser?.email==='string'&&currentUser.email.trim())
+    return `email:${currentUser.email.trim().toLowerCase()}`;
+  if(currentLocalOwnerId)return `uid:${currentLocalOwnerId}`;
+  return WELCOME_LOCAL_IDENTITY;
+}
+function welcomeStorageKey(prefix,identity=welcomeIdentity()){
+  return identity?prefix+encodeURIComponent(identity):null;
+}
+function supabaseProfileName(){
+  if(!currentUser)return '';
+  const sources=[currentUser.user_metadata];
+  if(Array.isArray(currentUser.identities))
+    currentUser.identities.forEach(identity=>sources.push(identity?.identity_data));
+  for(const source of sources){
+    if(!source||typeof source!=='object')continue;
+    const fullFromParts=[source.first_name,source.last_name]
+      .map(part=>cleanWelcomeName(part)).filter(Boolean).join(' ');
+    const candidates=[source.full_name,source.name,source.display_name,fullFromParts,source.first_name];
+    for(const candidate of candidates){
+      const name=cleanWelcomeName(candidate);
+      if(name)return name;
+    }
+  }
+  return '';
+}
+function localWelcomeName(){
+  const key=welcomeStorageKey(WELCOME_NAME_PREFIX);
+  if(!key)return '';
+  try{return cleanWelcomeName(localStorage.getItem(key));}catch(_){return '';}
+}
+function welcomeNameDismissed(){
+  const key=welcomeStorageKey(WELCOME_DISMISSED_PREFIX);
+  if(!key)return false;
+  try{return localStorage.getItem(key)==='1';}catch(_){return false;}
+}
+function hideWelcome(){
+  const label=$('welcomeLabel');
+  if(label){label.textContent='';label.classList.add('hidden');}
+  $('welcomeNameForm')?.classList.add('hidden');
+  if($('welcomeNameInput'))$('welcomeNameInput').value='';
+  if($('welcomeNameMsg'))$('welcomeNameMsg').textContent='';
+  const profileInput=$('profileNameInput');
+  if(profileInput){profileInput.value='';profileInput.disabled=false;}
+  if($('profileNameSaveBtn'))$('profileNameSaveBtn').disabled=false;
+  if($('profileNameMsg'))$('profileNameMsg').textContent='';
+}
+function renderWelcome(){
+  if(!welcomeIdentity()){hideWelcome();return;}
+  const accountName=supabaseProfileName();
+  const name=accountName||localWelcomeName();
+  const label=$('welcomeLabel');
+  if(label){
+    label.textContent=name?`Bem-vindo, ${name}`:'Bem-vindo';
+    label.classList.remove('hidden');
+  }
+  const showForm=!name&&!welcomeNameDismissed();
+  $('welcomeNameForm')?.classList.toggle('hidden',!showForm);
+  if(!showForm&&$('welcomeNameInput'))$('welcomeNameInput').value='';
+  const profileInput=$('profileNameInput');
+  if(profileInput&&document.activeElement!==profileInput)profileInput.value=name;
+  if(profileInput)profileInput.disabled=Boolean(accountName);
+  if($('profileNameSaveBtn'))$('profileNameSaveBtn').disabled=Boolean(accountName);
+  const note=$('profileNameNote');
+  if(note)note.textContent=accountName
+    ? 'Este nome veio do perfil da sua conta e aparece no topo somente com o aplicativo aberto. Para alterá-lo, mude o nome no perfil da conta.'
+    : 'Informe seu nome para aparecer no topo como “Bem-vindo, [nome]” somente com o aplicativo aberto na sua conta. O nome fica salvo neste aparelho, vinculado à sua conta, e some da tela ao sair. Deixe vazio e salve para remover o nome deste aparelho.';
+}
+function saveWelcomeName(name){
+  const nameKey=welcomeStorageKey(WELCOME_NAME_PREFIX);
+  const dismissedKey=welcomeStorageKey(WELCOME_DISMISSED_PREFIX);
+  if(!nameKey||!dismissedKey)throw new Error('Entre na sua conta para salvar o nome.');
+  if(name){
+    localStorage.setItem(nameKey,name);
+    localStorage.removeItem(dismissedKey);
+  }else{
+    localStorage.removeItem(nameKey);
+    localStorage.setItem(dismissedKey,'1');
+  }
+}
+function saveWelcomeNameFromTop(){
+  const name=cleanWelcomeName($('welcomeNameInput')?.value||'');
+  const msg=$('welcomeNameMsg');
+  if(!name){
+    if(msg)msg.textContent='Informe seu nome para salvar, ou toque em Agora não.';
+    $('welcomeNameInput')?.focus();
+    return;
+  }
+  try{saveWelcomeName(name);}
+  catch(_){
+    if(msg)msg.textContent='Não foi possível salvar o nome neste aparelho.';
+    return;
+  }
+  renderWelcome();
+}
+function skipWelcomeName(){
+  try{saveWelcomeName('');}catch(_){}
+  renderWelcome();
+}
+function saveProfileName(){
+  const msg=$('profileNameMsg');
+  if(supabaseProfileName()){
+    if(msg)msg.textContent='O nome exibido vem do perfil da sua conta.';
+    return;
+  }
+  const name=cleanWelcomeName($('profileNameInput')?.value||'');
+  try{saveWelcomeName(name);}
+  catch(_){
+    if(msg)msg.textContent='Não foi possível salvar o nome neste aparelho.';
+    return;
+  }
+  renderWelcome();
+  if(msg)msg.textContent=name
+    ? `Pronto: o topo agora mostra “Bem-vindo, ${name}”.`
+    : 'Pronto: nome removido deste aparelho.';
+}
+/* Cofre puramente local que vira conta (ou entra numa conta com a
+   confirmação de posse do cofre): o nome local acompanha a conta
+   uma única vez, para não perguntar de novo nem deixar o nome
+   órfão para um futuro cofre local de outra pessoa. */
+function migrateLocalWelcomeNameToAccount(){
+  const identity=welcomeIdentity();
+  if(!identity||identity===WELCOME_LOCAL_IDENTITY)return;
+  try{
+    const localNameKey=welcomeStorageKey(WELCOME_NAME_PREFIX,WELCOME_LOCAL_IDENTITY);
+    const localDismissedKey=welcomeStorageKey(WELCOME_DISMISSED_PREFIX,WELCOME_LOCAL_IDENTITY);
+    const localName=cleanWelcomeName(localStorage.getItem(localNameKey));
+    const localDismissed=localStorage.getItem(localDismissedKey)==='1';
+    if(!supabaseProfileName()&&!localWelcomeName()&&!welcomeNameDismissed()){
+      if(localName)saveWelcomeName(localName);
+      else if(localDismissed)saveWelcomeName('');
+    }
+    localStorage.removeItem(localNameKey);
+    localStorage.removeItem(localDismissedKey);
+  }catch(_){}
+}
+function forgetWelcomeName(){
+  const keys=[
+    welcomeStorageKey(WELCOME_NAME_PREFIX),
+    welcomeStorageKey(WELCOME_DISMISSED_PREFIX),
+    welcomeStorageKey(WELCOME_NAME_PREFIX,WELCOME_LOCAL_IDENTITY),
+    welcomeStorageKey(WELCOME_DISMISSED_PREFIX,WELCOME_LOCAL_IDENTITY)
+  ];
+  try{keys.forEach(key=>{if(key)localStorage.removeItem(key);});}catch(_){}
+}
+
 /* UI: navegação e relatórios */
 function openApp(){
+  appUnlocked=true;
   $('lock')?.classList.add('hidden');$('app')?.classList.remove('hidden');
+  renderWelcome();
   if($('cloudLabel'))$('cloudLabel').textContent=currentUser?'Conta protegida · Supabase conectado':'Modo local · alterações neste aparelho';
   if($('date'))$('date').value=today();
   if($('expenseMonth'))$('expenseMonth').value=currentMonth();
@@ -2360,7 +2548,10 @@ async function deleteAccount(){
     /* Apaga o cofre local deste aparelho (vale também no modo local). */
     await dbClearAll();
     try{localStorage.removeItem(BACKUP_KEY);}catch(_){}
-    currentUser=null;cryptoKey=null;records=[];investments=[];deletedIds=[];goalPercent=15;goalUpdatedAt=0;
+    /* Nome da saudação desta conta/cofre também é apagado do aparelho. */
+    forgetWelcomeName();
+    currentUser=null;cryptoKey=null;appUnlocked=false;currentLocalOwnerId=null;hideWelcome();
+    records=[];investments=[];deletedIds=[];goalPercent=15;goalUpdatedAt=0;
     plan={income:0,percentages:{...DEFAULT_PERCENTAGES},updatedAt:0};editingId=null;remoteRevision=0;
     if($('deleteAccountPass'))$('deleteAccountPass').value='';
     if($('deleteAccountConfirm'))$('deleteAccountConfirm').value='';
@@ -2390,8 +2581,11 @@ async function logout(){
     if(realtimeChannel&&supabaseClient){await supabaseClient.removeChannel(realtimeChannel);realtimeChannel=null;}
     if(supabaseClient){const {error}=await supabaseClient.auth.signOut();if(error)signOutError=error;}
   }catch(error){signOutError=error;}
-  /* Bloqueia e limpa a memória mesmo se o servidor estiver indisponível. */
-  currentUser=null;cryptoKey=null;records=[];investments=[];deletedIds=[];goalPercent=15;goalUpdatedAt=0;
+  /* Bloqueia e limpa a memória mesmo se o servidor estiver indisponível.
+     A saudação some da tela e os campos de nome são limpos; o nome
+     salvo continua vinculado à conta para o próximo login dela. */
+  currentUser=null;cryptoKey=null;appUnlocked=false;currentLocalOwnerId=null;hideWelcome();
+  records=[];investments=[];deletedIds=[];goalPercent=15;goalUpdatedAt=0;
   plan={income:0,percentages:{...DEFAULT_PERCENTAGES},updatedAt:0};editingId=null;remoteRevision=0;
   $('app')?.classList.add('hidden');$('lock')?.classList.remove('hidden');
   if($('pass'))$('pass').value='';
@@ -2406,6 +2600,11 @@ function bindEvents(){
   $('createBtn')?.addEventListener('click',async()=>{try{showMessage('');await createAccount();}catch(e){showMessage(`Não foi possível criar a conta: ${e.message}`);}});
   $('offlineBtn')?.classList.remove('hidden');
   $('pass')?.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('loginBtn')?.click();}});
+  $('welcomeNameSaveBtn')?.addEventListener('click',saveWelcomeNameFromTop);
+  $('welcomeNameSkipBtn')?.addEventListener('click',skipWelcomeName);
+  $('welcomeNameInput')?.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();saveWelcomeNameFromTop();}});
+  $('profileNameSaveBtn')?.addEventListener('click',saveProfileName);
+  $('profileNameInput')?.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();saveProfileName();}});
   $('saveBtn')?.addEventListener('click',saveRecord);
   $('investmentSave')?.addEventListener('click',saveInvestment);
   $('investmentReset')?.addEventListener('click',resetInvestmentForm);
@@ -2458,6 +2657,8 @@ function bindEvents(){
 /* Inicialização */
 async function boot(){
   bindEvents();
+  /* Tela de login nunca mostra nome: saudação começa escondida e limpa. */
+  appUnlocked=false;currentLocalOwnerId=null;hideWelcome();
   applyAssistantName();
   if($('date'))$('date').value=today();
   if($('expenseMonth'))$('expenseMonth').value=currentMonth();
