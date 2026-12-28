@@ -458,7 +458,7 @@
 
     <label for="pass">Senha</label>
     <div style="display:flex;gap:8px;align-items:stretch"><div style="flex:1"><input id="pass" type="password" autocomplete="current-password"
-      placeholder="Mínimo de 8 caracteres"></div><button type="button" class="secondary" aria-label="Mostrar ou ocultar senha" onclick="alternarOlhoSenha(this,\'pass\')" style="width:auto;padding:0 16px">👁️</button></div>
+      placeholder="Mínimo de 8 caracteres"></div><button type="button" class="secondary" aria-label="Mostrar ou ocultar senha" onclick="var c=document.getElementById('pass');c.type=c.type==='password'?'text':'password';this.textContent=c.type==='text'?'🙈':'👁️'" style="width:auto;padding:0 16px">👁️</button></div>
 
     <button id="loginBtn" style="margin-top:14px">
       Entrar na minha conta
@@ -1010,7 +1010,7 @@
         <input id="backupFile" type="file" accept=".json,application/json">
 
         <label for="backupPass">Senha do backup</label>
-        <div style="display:flex;gap:8px;align-items:stretch"><div style="flex:1"><input id="backupPass" type="password" autocomplete="off"></div><button type="button" class="secondary" aria-label="Mostrar ou ocultar senha" onclick="alternarOlhoSenha(this,\'backupPass\')" style="width:auto;padding:0 16px">👁️</button></div>
+        <div style="display:flex;gap:8px;align-items:stretch"><div style="flex:1"><input id="backupPass" type="password" autocomplete="off"></div><button type="button" class="secondary" aria-label="Mostrar ou ocultar senha" onclick="var c=document.getElementById('backupPass');c.type=c.type==='password'?'text':'password';this.textContent=c.type==='text'?'🙈':'👁️'" style="width:auto;padding:0 16px">👁️</button></div>
 
         <button id="importBtn" class="secondary" style="margin-top:10px">
           Restaurar backup
@@ -1081,7 +1081,7 @@
         </p>
         <label for="deleteAccountPass">Sua senha</label>
         <div style="display:flex;gap:8px;align-items:stretch"><div style="flex:1"><input id="deleteAccountPass" type="password" autocomplete="current-password"
-          placeholder="Digite sua senha para confirmar"></div><button type="button" class="secondary" aria-label="Mostrar ou ocultar senha" onclick="alternarOlhoSenha(this,\'deleteAccountPass\')" style="width:auto;padding:0 16px">👁️</button></div>
+          placeholder="Digite sua senha para confirmar"></div><button type="button" class="secondary" aria-label="Mostrar ou ocultar senha" onclick="var c=document.getElementById('deleteAccountPass');c.type=c.type==='password'?'text':'password';this.textContent=c.type==='text'?'🙈':'👁️'" style="width:auto;padding:0 16px">👁️</button></div>
         <label for="deleteAccountConfirm">Digite EXCLUIR para confirmar</label>
         <input id="deleteAccountConfirm" type="text" autocomplete="off"
           placeholder="EXCLUIR">
@@ -1110,7 +1110,7 @@
 
   <footer class="print-footer">Desenvolvido e mantido por Wandré Verdelho dos Santos</footer>
 
-  <script src="./app.js?v=15.19"></script>
+  <script src="./app.js?v=15.20"></script>
 
 </body>
 </html>
