@@ -1,6 +1,6 @@
 'use strict';
 
-/* Meu Controle Financeiro — Service Worker v15.24
+/* Meu Controle Financeiro — Service Worker v15.25
    Cache dos arquivos do app; não intercepta chamadas externas ao Supabase. */
 
 const CACHE_NAME = 'mcf-offline-v15-20';
@@ -32,7 +32,7 @@ self.addEventListener('activate',event=>{
     const names=await caches.keys();
     await Promise.all(names.filter(name=>name.startsWith('mcf-offline-')&&name!==CACHE_NAME).map(name=>caches.delete(name)));
     await self.clients.claim();
-    console.info('[MCF] Service Worker v15.24 ativado.');
+    console.info('[MCF] Service Worker v15.25 ativado.');
   })());
 });
 
