@@ -1,7 +1,7 @@
 'use strict';
 
 /*
- * Meu Controle Financeiro — versão 15.22 (lista mostra comprado em e pago/recebido em junto das outras informações; base 15.21 (Resumo: Pago no mês pelo dia do pagamento, com linha separando contas do mês pagas e contas de outro mês pagas neste mês; base 15.20 (olhinho mostrar/ocultar nos campos de senha; base 15.18 (saudação no topo somente com o aplicativo aberto — "Bem-vindo, [nome]": nome do perfil da conta Supabase (user_metadata/identities) quando existir; senão, campo simples uma vez no topo, salvo só neste aparelho em chave vinculada ao uid da conta (e-mail só como reserva sem uid; modo local usa o uid do cofre vinculado ou chave local própria), sem misturar contas, sem mostrar nome na tela de login e escondendo/limpando a saudação ao sair ou excluir; "Agora não" não pergunta de novo no topo e o nome pode ser informado/alterado em Ajustes; dados, cálculos CDI, sincronização, rodapé completo em todas as telas, exclusão de conta e versão pública genérica preservados; base 15.17 — rodapé completo exato no final de todas as telas do app — login, Resumo, Contas por mês, Cartões, Planejar, Gastos, Lançar, Investimentos, Ajustes — e nas páginas Privacidade/Excluir conta, com links clicáveis; impressão/PDF do resumo somente com o crédito curto do desenvolvedor; base 15.16 — rodapé na primeira página; exclusão de conta com confirmação forte — senha revalidada + digitar EXCLUIR + confirmação — e mensagem final honesta: só afirma que o login foi excluído quando a função delete_my_account do Supabase confirma; sem ela, avisa que dados da nuvem e do aparelho foram apagados e a sessão encerrada, mas o login ainda pode existir até a remoção definitiva pedida por e-mail; cálculos, dados, login e sincronização inalterados; base 15.15 — aba Investir renomeada para Investimentos na barra de abas e no atalho do Resumo, com largura extra para essa aba na navegação inferior; mensagem de sucesso da sincronização enxuta: somente “Sincronização concluída”; demais telas e cálculos iguais à 15.13 — mensagens de cadastro corrigidas conforme a resposta real do Supabase: e-mail já cadastrado orienta entrar, sem mandar aguardar e-mail; cadastro novo aguardando confirmação orienta confirmar e olhar spam; sessão imediata entra direto; demais telas e cálculos iguais à 15.12 — cabeçalho verde limpo, sem linha de saldo previsto em nenhuma aba e com a linha de pendente a pagar/a receber e os quadros Recebido/Pago somente na aba Resumo — e tipo de investimento Cripto: valor investido + preço de compra, quantidade calculada/editável, cotação automática em BRL de fonte pública sem chave com último valor guardado localmente, agrupamento por moeda com preço médio ponderado, sem CDI/apuração/IR de renda fixa; campos novos opcionais no cofre, login/sincronização inalterados; demais telas e cálculos iguais à 15.11 — cartões genéricos/personalizados: nenhum nome de cartão pessoal fixo no código; seletor e totais derivam dos cartões já presentes nos lançamentos da conta + opções genéricas + nome digitado pelo usuário, sem migração e sem renomear dados existentes; demais telas e cálculos iguais à 15.10 — prontidão Play Store: exclusão de conta em Ajustes com confirmação por senha + digitar EXCLUIR, links de privacidade/exclusão; cálculos e demais telas iguais à 15.9 — correção visual da centralização da pesquisa de mês na aba Gastos no iPhone/Safari; base 15.8: aba Gastos com Gasto previsto e Recebimento previsto do mês selecionado, sem as lacunas Recebido/Pago do topo nessa aba; demais abas e cálculos iguais à 15.7 — nome da assistente genérico com preferência local opcional, Glass Mode em todos os botões e destaque azul claro do botão selecionado; Resumo limpo: Contas por mês e Cartões em painéis próprios abertos pelos atalhos, com pesquisa de mês passado/futuro; visual clean verde da 15.5 e lógica igual à 15.4 — CDI BCB SGS 12, apuração sem composição dentro do período, IR regressivo, coerência capital/bruto/IR/líquido, ponte de comandos por voz, Contas por mês, parcelamento, contas fixas, previsto, vencimentos, separação por cartão de crédito, Resumo sem o card da meta de economia, Cartões com pesquisa de mês e cores dos lançamentos: pago em vermelho claro, recebido em azul claro)
+ * Meu Controle Financeiro — versão 15.23 (abatimento parcial de fatura de cartão na tela Cartões; base 15.22 (lista mostra comprado em e pago/recebido em junto das outras informações; base 15.21 (Resumo: Pago no mês pelo dia do pagamento, com linha separando contas do mês pagas e contas de outro mês pagas neste mês; base 15.20 (olhinho mostrar/ocultar nos campos de senha; base 15.18 (saudação no topo somente com o aplicativo aberto — "Bem-vindo, [nome]": nome do perfil da conta Supabase (user_metadata/identities) quando existir; senão, campo simples uma vez no topo, salvo só neste aparelho em chave vinculada ao uid da conta (e-mail só como reserva sem uid; modo local usa o uid do cofre vinculado ou chave local própria), sem misturar contas, sem mostrar nome na tela de login e escondendo/limpando a saudação ao sair ou excluir; "Agora não" não pergunta de novo no topo e o nome pode ser informado/alterado em Ajustes; dados, cálculos CDI, sincronização, rodapé completo em todas as telas, exclusão de conta e versão pública genérica preservados; base 15.17 — rodapé completo exato no final de todas as telas do app — login, Resumo, Contas por mês, Cartões, Planejar, Gastos, Lançar, Investimentos, Ajustes — e nas páginas Privacidade/Excluir conta, com links clicáveis; impressão/PDF do resumo somente com o crédito curto do desenvolvedor; base 15.16 — rodapé na primeira página; exclusão de conta com confirmação forte — senha revalidada + digitar EXCLUIR + confirmação — e mensagem final honesta: só afirma que o login foi excluído quando a função delete_my_account do Supabase confirma; sem ela, avisa que dados da nuvem e do aparelho foram apagados e a sessão encerrada, mas o login ainda pode existir até a remoção definitiva pedida por e-mail; cálculos, dados, login e sincronização inalterados; base 15.15 — aba Investir renomeada para Investimentos na barra de abas e no atalho do Resumo, com largura extra para essa aba na navegação inferior; mensagem de sucesso da sincronização enxuta: somente “Sincronização concluída”; demais telas e cálculos iguais à 15.13 — mensagens de cadastro corrigidas conforme a resposta real do Supabase: e-mail já cadastrado orienta entrar, sem mandar aguardar e-mail; cadastro novo aguardando confirmação orienta confirmar e olhar spam; sessão imediata entra direto; demais telas e cálculos iguais à 15.12 — cabeçalho verde limpo, sem linha de saldo previsto em nenhuma aba e com a linha de pendente a pagar/a receber e os quadros Recebido/Pago somente na aba Resumo — e tipo de investimento Cripto: valor investido + preço de compra, quantidade calculada/editável, cotação automática em BRL de fonte pública sem chave com último valor guardado localmente, agrupamento por moeda com preço médio ponderado, sem CDI/apuração/IR de renda fixa; campos novos opcionais no cofre, login/sincronização inalterados; demais telas e cálculos iguais à 15.11 — cartões genéricos/personalizados: nenhum nome de cartão pessoal fixo no código; seletor e totais derivam dos cartões já presentes nos lançamentos da conta + opções genéricas + nome digitado pelo usuário, sem migração e sem renomear dados existentes; demais telas e cálculos iguais à 15.10 — prontidão Play Store: exclusão de conta em Ajustes com confirmação por senha + digitar EXCLUIR, links de privacidade/exclusão; cálculos e demais telas iguais à 15.9 — correção visual da centralização da pesquisa de mês na aba Gastos no iPhone/Safari; base 15.8: aba Gastos com Gasto previsto e Recebimento previsto do mês selecionado, sem as lacunas Recebido/Pago do topo nessa aba; demais abas e cálculos iguais à 15.7 — nome da assistente genérico com preferência local opcional, Glass Mode em todos os botões e destaque azul claro do botão selecionado; Resumo limpo: Contas por mês e Cartões em painéis próprios abertos pelos atalhos, com pesquisa de mês passado/futuro; visual clean verde da 15.5 e lógica igual à 15.4 — CDI BCB SGS 12, apuração sem composição dentro do período, IR regressivo, coerência capital/bruto/IR/líquido, ponte de comandos por voz, Contas por mês, parcelamento, contas fixas, previsto, vencimentos, separação por cartão de crédito, Resumo sem o card da meta de economia, Cartões com pesquisa de mês e cores dos lançamentos: pago em vermelho claro, recebido em azul claro)
  * Supabase Auth + cofre criptografado + IndexedDB + sincronização Realtime.
  *
  * Compatibilidade do cofre:
@@ -446,7 +446,7 @@ function normalizeRecords(list){
     const settledAt=status==='pending'?null:(validDate(item.settledAt)?item.settledAt:date);
     const updatedAt=Number(item.updatedAt||0);
     if(!Number.isFinite(updatedAt)||updatedAt<0)throw new Error('Data de atualização inválida.');
-    return {id,desc,value,type,category:String(item.category||'Outros').slice(0,100),card:normalizeCard(item.card),date,status,settledAt,updatedAt,purchaseDate:validDate(item.purchaseDate)?item.purchaseDate:undefined,groupId:typeof item.groupId==='string'&&item.groupId?item.groupId.slice(0,100):undefined,recurring:item.recurring===true};
+    return {id,desc,value,type,category:String(item.category||'Outros').slice(0,100),card:normalizeCard(item.card),date,status,settledAt,updatedAt,purchaseDate:validDate(item.purchaseDate)?item.purchaseDate:undefined,groupId:typeof item.groupId==='string'&&item.groupId?item.groupId.slice(0,100):undefined,recurring:item.recurring===true,abatimento:item.abatimento===true?true:undefined,faturaMonth:validMonthKey(item.faturaMonth)?item.faturaMonth:undefined};
   });
 }
 function normalizePlan(source){
@@ -1104,10 +1104,10 @@ function recordHTML(item,actions=true,home=false){
   const parcelText=parcel?` · <span class="parcel-tag">Parcela ${parcel.index} de ${parcel.total}</span>`:'';
   const cardText=item.card?` · <span class="card-tag">Cartão: ${escapeHTML(item.card)}</span>`:'';
   const groupBtns=parcel?`<button class="mini secondary" data-action="edit-group" data-id="${escapeHTML(item.id)}">Editar grupo</button><button class="mini danger" data-action="delete-group" data-id="${escapeHTML(item.id)}">Excluir grupo</button>`:'';
-  const homeBtns=`<div class="record-actions"><button class="mini secondary" data-action="toggle" data-id="${escapeHTML(item.id)}">${toggleText}</button></div>`;
-  const fullBtns=`<div class="record-actions"><button class="mini secondary" data-action="toggle" data-id="${escapeHTML(item.id)}">${toggleText}</button><button class="mini secondary" data-action="edit" data-id="${escapeHTML(item.id)}">Editar</button><button class="mini danger" data-action="delete" data-id="${escapeHTML(item.id)}">Excluir</button>${groupBtns}</div>`;
+  const homeBtns=item.abatimento?`<div class="record-actions"><button class="mini danger" data-action="delete" data-id="${escapeHTML(item.id)}">Excluir abatimento</button></div>`:`<div class="record-actions"><button class="mini secondary" data-action="toggle" data-id="${escapeHTML(item.id)}">${toggleText}</button></div>`;
+  const fullBtns=item.abatimento?homeBtns:`<div class="record-actions"><button class="mini secondary" data-action="toggle" data-id="${escapeHTML(item.id)}">${toggleText}</button><button class="mini secondary" data-action="edit" data-id="${escapeHTML(item.id)}">Editar</button><button class="mini danger" data-action="delete" data-id="${escapeHTML(item.id)}">Excluir</button>${groupBtns}</div>`;
   const stateClass=item.type==='out'&&item.status==='paid'?' record-paid':(item.type==='in'&&item.status==='received'?' record-received':'');
-  return `<article class="record${stateClass}"><div class="record-main"><div class="record-title">${escapeHTML(item.desc)}</div><small>Vence: ${dateBR(item.date)}${bought}${settlement}${parcelText} · ${escapeHTML(item.category)}${cardText}</small><span class="status ${item.status==='pending'?'pending':'completed'}">${statusLabel(item)}</span></div><div class="record-side"><strong class="amount ${item.type}">${item.type==='in'?'+':'−'} ${money(item.value)}</strong>${home?homeBtns:(actions?fullBtns:'')}</div></article>`;
+  return `<article class="record${stateClass}"><div class="record-main"><div class="record-title">${escapeHTML(item.desc)}</div><small>${item.abatimento?`Abatimento da fatura de ${monthLabelBR(item.faturaMonth||item.date.slice(0,7))}`:`Vence: ${dateBR(item.date)}${bought}`}${settlement}${parcelText} · ${escapeHTML(item.category)}${cardText}</small><span class="status ${item.status==='pending'?'pending':'completed'}">${statusLabel(item)}</span></div><div class="record-side"><strong class="amount ${item.type}">${item.type==='in'?'+':'−'} ${money(item.value)}</strong>${home?homeBtns:(actions?fullBtns:'')}</div></article>`;
 }
 function monthRecords(ref=currentMonth()){return records.filter(i=>effectiveDate(i).slice(0,7)===ref);}
 let homePaymentFilter='pending';
@@ -1131,11 +1131,13 @@ function cardTotalsForMonth(month){
   /* v15.11: uma linha para "Sem cartão" + cada cartão conhecido da
      conta (dos lançamentos + genéricos), sem nomes fixos no código. */
   return ['',...knownCards()].map(card=>{
-    const items=expenses.filter(i=>normalizeCard(i.card)===card);
+    const items=expenses.filter(i=>normalizeCard(i.card)===card&&!i.abatimento);
+    const abat=records.filter(i=>i.abatimento&&i.faturaMonth===month&&normalizeCard(i.card)===card).reduce((s,i)=>s+i.value,0);
     return {
       card,
-      pending:items.filter(i=>i.status==='pending').reduce((s,i)=>s+i.value,0),
-      paid:items.filter(i=>i.status==='paid').reduce((s,i)=>s+i.value,0),
+      pending:Math.max(0,items.filter(i=>i.status==='pending').reduce((s,i)=>s+i.value,0)-abat),
+      paid:items.filter(i=>i.status==='paid').reduce((s,i)=>s+i.value,0)+abat,
+      abatimento:abat,
       count:items.length
     };
   });
@@ -1150,7 +1152,7 @@ function renderCardsMonth(){
   const totalPending=rows.reduce((s,r)=>s+r.pending,0);
   const totalPaid=rows.reduce((s,r)=>s+r.paid,0);
   const totalCount=rows.reduce((s,r)=>s+r.count,0);
-  box.innerHTML=rows.map(r=>`<div class="record"><div class="record-main"><div class="record-title">${escapeHTML(cardLabel(r.card))}</div><small>${r.count} lançamento${r.count===1?'':'s'} no mês</small></div><div class="record-side"><div class="card-totals"><span>A pagar: <strong>${money(r.pending)}</strong></span><span>Pago: <strong>${money(r.paid)}</strong></span></div></div></div>`).join('')
+  box.innerHTML=rows.map(r=>`<div class="record"><div class="record-main"><div class="record-title">${escapeHTML(cardLabel(r.card))}</div><small>${r.count} lançamento${r.count===1?'':'s'} no mês${r.abatimento?` · abatimento parcial: ${money(r.abatimento)}`:''}</small>${r.card?`<div class="record-actions"><button class="mini secondary" data-action="abatimento" data-card="${escapeHTML(r.card)}" data-month="${month}">Abater pagamento parcial</button></div>`:''}</div><div class="record-side"><div class="card-totals"><span>A pagar: <strong>${money(r.pending)}</strong></span><span>Pago: <strong>${money(r.paid)}</strong></span></div></div></div>`).join('')
     +`<div class="record card-total-row"><div class="record-main"><div class="record-title">Total do mês</div><small>${totalCount} lançamento${totalCount===1?'':'s'} no mês</small></div><div class="record-side"><div class="card-totals"><span>A pagar: <strong>${money(totalPending)}</strong></span><span>Pago: <strong>${money(totalPaid)}</strong></span></div></div></div>`;
 }
 function renderHomePayments(){
@@ -1160,11 +1162,13 @@ function renderHomePayments(){
   const month=validMonthKey(input?.value)?input.value:currentMonth();
   if(input&&!input.value)input.value=month;
   if($('contasMonthLabel'))$('contasMonthLabel').textContent=`Mostrando ${monthLabelBR(month)}, pelo mês de vencimento.`;
-  const expenses=records.filter(i=>i.type==='out'&&i.date.slice(0,7)===month);
+  const expenses=records.filter(i=>i.type==='out'&&i.date.slice(0,7)===month&&!i.abatimento);
+  const abatimentos=records.filter(i=>i.abatimento&&i.faturaMonth===month);
+  const abatTotal=abatimentos.reduce((s,i)=>s+i.value,0);
   const pending=expenses.filter(i=>i.status==='pending');
-  const paid=expenses.filter(i=>i.status==='paid');
+  const paid=[...expenses.filter(i=>i.status==='paid'),...abatimentos];
   const sum=items=>items.reduce((total,item)=>total+item.value,0);
-  if($('homePendingValue'))$('homePendingValue').textContent=money(sum(pending));
+  if($('homePendingValue'))$('homePendingValue').textContent=money(Math.max(0,sum(pending)-abatTotal));
   if($('homePaidValue'))$('homePaidValue').textContent=money(sum(paid));
   $('homePendingBtn')?.classList.toggle('active',homePaymentFilter==='pending');
   $('homePaidBtn')?.classList.toggle('active',homePaymentFilter==='paid');
@@ -1193,8 +1197,8 @@ function render(){
      na aba Resumo (classe home-mode no showTab). Sem linha de
      saldo previsto em nenhuma aba. */
   if($('pendingSummary'))$('pendingSummary').textContent=`Pendente: ${money(pendingOut)} a pagar · ${money(pendingIn)} a receber`;
-  const dueMonthPaid=records.filter(i=>i.type==='out'&&i.status==='paid'&&i.date.slice(0,7)===currentMonth()).reduce((s,i)=>s+i.value,0);
-  const otherMonthPaid=expense-records.filter(i=>i.type==='out'&&i.status==='paid'&&i.date.slice(0,7)===currentMonth()&&effectiveDate(i).slice(0,7)===currentMonth()).reduce((s,i)=>s+i.value,0);
+  const dueMonthPaid=records.filter(i=>i.type==='out'&&i.status==='paid'&&effectiveDate(i).slice(0,7)===currentMonth()&&(i.abatimento?i.faturaMonth===currentMonth():i.date.slice(0,7)===currentMonth())).reduce((s,i)=>s+i.value,0);
+  const otherMonthPaid=expense-dueMonthPaid;
   if($('paidBreakdown'))$('paidBreakdown').textContent=otherMonthPaid>0.004?`Contas deste mês pagas: ${money(dueMonthPaid)} · contas de outro mês pagas neste mês: ${money(otherMonthPaid)}`:`Contas deste mês pagas: ${money(dueMonthPaid)}`;
   /* v15.2: o card da meta saiu do Resumo; os elementos goalText/
      goalProgress/goalRing não existem mais no HTML e os acessos
@@ -1254,7 +1258,7 @@ function renderExpenses(){
      discriminado com o cartão na linha de detalhes, e o total por
      cartão/mês fica na pesquisa de "Cartões do mês" do Resumo. A
      pesquisa por texto continua encontrando pelo nome do cartão. */
-  const filtered=records.filter(i=>i.date.slice(0,7)===selected&&(!query||i.desc.toLocaleLowerCase('pt-BR').includes(query)||i.category.toLocaleLowerCase('pt-BR').includes(query)||(i.card||'').toLocaleLowerCase('pt-BR').includes(query))&&(!catFilter||i.category===catFilter)&&(!statusFilter||i.status===statusFilter)).sort((a,b)=>{
+  const filtered=records.filter(i=>(i.abatimento?i.faturaMonth===selected:i.date.slice(0,7)===selected)&&(!query||i.desc.toLocaleLowerCase('pt-BR').includes(query)||i.category.toLocaleLowerCase('pt-BR').includes(query)||(i.card||'').toLocaleLowerCase('pt-BR').includes(query))&&(!catFilter||i.category===catFilter)&&(!statusFilter||i.status===statusFilter)).sort((a,b)=>{
     const aPaid=a.type==='out'&&a.status==='paid'?1:0;
     const bPaid=b.type==='out'&&b.status==='paid'?1:0;
     return aPaid-bPaid||b.date.localeCompare(a.date);
@@ -1347,6 +1351,21 @@ async function saveRecord(){
 }
 async function handleRecordAction(event){
   const button=event.target.closest('button[data-action]');if(!button)return;
+  if(button.dataset.action==='abatimento'){
+    const card=button.dataset.card,month=button.dataset.month;
+    const raw=prompt(`Valor do pagamento parcial da fatura ${cardLabel(card)} de ${monthLabelBR(month)} (R$):`,'');
+    if(raw===null)return;
+    const value=Number(String(raw).replace(/\./g,'').replace(',','.'));
+    if(!Number.isFinite(value)||value<=0)return alert('Informe um valor maior que zero.');
+    const dateRaw=prompt('Data do pagamento (AAAA-MM-DD):',today());
+    if(dateRaw===null)return;
+    if(!validDate(dateRaw))return alert('Data inválida. Use AAAA-MM-DD.');
+    const old=records;
+    records=[...records,{id:randomId(),desc:`Abatimento fatura ${card}`,value,type:'out',category:'Contas',card,date:dateRaw,status:'paid',settledAt:dateRaw,updatedAt:Date.now(),abatimento:true,faturaMonth:month}];
+    try{await persist();render();alert(`Abatimento de ${money(value)} lançado na fatura ${cardLabel(card)} de ${monthLabelBR(month)}.`);}
+    catch(e){records=old;alert(`Não foi possível lançar o abatimento: ${e.message}`);}
+    return;
+  }
   const id=button.dataset.id,item=records.find(i=>i.id===id);if(!item)return;
   if(button.dataset.action==='edit')return editRecord(id);
   if(button.dataset.action==='delete-group'){
